@@ -1079,6 +1079,7 @@ function renderPanel(detail, history) {
     ${detail.kind === "general" && !detail.transportMode ? `<p class="error-text">${escapeHtml(t("panel.generalNoMode"))}</p>` : ""}
     ${monomodalModeGap(detail) ? `<p class="error-text">${escapeHtml(t("panel.monomodalNoMode"))} <a href="#" id="mode-mismatch-link">${escapeHtml(t("toolbar.modeMismatches"))}</a></p>` : ""}
     ${detail.kind === "general" && detail.transportMode && !detail.otherTransportModes?.length ? `<p class="error-text">${escapeHtml(t("panel.generalSingleMode"))} ${helpLink("general")}</p>` : ""}
+    ${renderLocalitySection(detail)}
     <dl>
       ${detail.attributes._resolved_address ? `<dt>${escapeHtml(t("panel.address"))}</dt><dd>${escapeHtml(detail.attributes._resolved_address)}</dd>` : ""}
       <dt>${escapeHtml(t("panel.transportMode"))}</dt><dd>${escapeHtml(modesText(detail))}</dd>
@@ -1100,7 +1101,7 @@ function renderPanel(detail, history) {
     ${childrenSection}
     ${collapsibleSection("attributes", t("panel.attributesHeading"), `
       <table id="attr-table"><tbody>
-        ${Object.entries(detail.attributes).filter(([k]) => !/^name_[a-z]{2,3}$/.test(k)).map(([k, v]) => attributeRow(detail.id, k, v)).join("")}
+        ${Object.entries(detail.attributes).filter(([k]) => !/^name_[a-z]{2,3}$|^_locality|^_bare_name_/.test(k)).map(([k, v]) => attributeRow(detail.id, k, v)).join("")}
       </tbody></table>
       ${state.me.curator ? `
       <h4>${escapeHtml(t("panel.attrAddHeading"))}</h4>
@@ -1298,6 +1299,90 @@ function loadGoogleMaps() {
     document.head.append(script);
   });
   return googleMapsLoading;
+}
+
+// Plaats (ndov V220, #227): alles uit geocoding.quay_locality_effective, de viewer leidt zelf niets af en vult niets in.
+// Curator: locality_code (keuze uit de deelgemeenten binnen 2 km) en bare_name_<taal>; nooit de afgeleide _-sleutels.
+const LOCALITY_LANGS = ["nl", "fr", "de"];
+const REASON_CLASS = { place_match: "loc-ok", municipality_match: "", neighbour_match: "loc-warn", name_is_place: "loc-muted", no_match: "loc-bad" };
+const RESET_ICON = '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>';
+
+// "[AFSNEE] (Gent)": tekst tussen haken is een deelgemeente zonder officiële naam, gedempt in plaats van als naam.
+function localityHtml(label) {
+  if (label == null) return "-";
+  const missing = escapeHtml(t("locality.nameMissing"));
+  return escapeHtml(label).replace(/\[([^\]]+)\]/g, (_, n) => `<em class="loc-missing" title="${missing}">${n}</em>`)
+    + (label.includes("[") ? ` <span class="hint-text">(${missing})</span>` : "");
+}
+
+function curatedBadge(source) {
+  return source === "curated" ? ` <span class="badge badge-curated">${escapeHtml(t("locality.curated"))}</span>` : "";
+}
+
+function renderLocalitySection(detail) {
+  return detail.isQuay ? renderQuayLocality(detail) : renderStopPlaceLocality(detail);
+}
+
+// StopPlace: de plaats(en) van zijn quays; meer dan één deelgemeente expliciet als waarschuwing met de lijst.
+function renderStopPlaceLocality(detail) {
+  const places = detail.quayLocalities || [];
+  const liveQuays = detail.children.filter((c) => c.isQuay && !c.disabledAt);
+  if (!places.length && !liveQuays.length) return "";
+  const groups = Map.groupBy(places, (p) => p.code);
+  const quayName = (id) => detail.children.find((c) => c.id === id)?.displayName ?? String(id);
+  const without = liveQuays.filter((c) => !places.some((p) => p.quayId === c.id)).length;
+  const body = groups.size > 1
+    ? `<p class="error-text">${escapeHtml(t("locality.splitPlaces"))}</p>
+       <ul class="loc-list">${[...groups.values()].map((g) => `<li><strong>${localityHtml(g[0].label)}</strong>: ${escapeHtml(g.map((p) => quayName(p.quayId)).join(", "))}</li>`).join("")}</ul>`
+    : groups.size === 1 ? `<div class="loc-place">${localityHtml(places[0].label)}</div>` : "";
+  return `<section class="locality">${body}${without ? `<p class="hint-text">${escapeHtml(t("locality.quaysWithout", { n: without }))}</p>` : ""}</section>`;
+}
+
+function renderQuayLocality(detail) {
+  const loc = detail.locality;
+  if (!loc) return `<section class="locality"><p class="hint-text">${escapeHtml(t("locality.none"))}</p></section>`;
+  const curator = state.me.curator;
+  // reason: "nl=place_match fr=neighbour_match", of voor de hele quay "no_name" / "no_place".
+  const tokens = (loc.reason || "").split(" ").filter(Boolean);
+  const reasons = Object.fromEntries(tokens.filter((x) => x.includes("=")).map((x) => x.split("=")));
+  const warnings = [loc.error, ...tokens.filter((x) => !x.includes("=")).map((x) => t("locality.reason." + x))].filter(Boolean);
+  const langs = LOCALITY_LANGS.filter((l) => detail.attributes["name_" + l] != null || reasons[l] || loc.bareNames[l] != null);
+  const options = [...detail.localityOptions];
+  if (loc.code && !options.some((o) => o.code === loc.code)) options.unshift({ code: loc.code, label: loc.label ?? loc.code });
+  const resetButton = (key) => `<button type="button" class="icon-button secondary loc-reset" data-key="${key}" title="${escapeHtml(t("locality.reset"))}" aria-label="${escapeHtml(t("locality.reset"))}">${svgIcon(RESET_ICON, 16, 2)}</button>`;
+  const saveButton = `<button type="submit" class="icon-button" title="${escapeHtml(t("common.save"))}" aria-label="${escapeHtml(t("common.save"))}">${svgIcon(SAVE_ICON, 16, 2)}</button>`;
+
+  const nameRow = (l) => {
+    const name = detail.attributes["name_" + l] || "";
+    const bare = loc.bareNames[l];
+    const how = reasons[l];
+    // Het weggelaten prefix gedempt; een gecureerde kale naam die geen staart van de naam is, blijft ongemarkeerd.
+    const cut = bare && name.endsWith(bare) && name !== bare ? name.slice(0, name.length - bare.length) : "";
+    const nameHtml = cut ? `<span class="loc-prefix">${escapeHtml(cut)}</span>${escapeHtml(bare)}` : escapeHtml(name || "-");
+    const target = curator
+      ? `<form class="inline-form name-form loc-bare-form" data-lang="${l}">
+           <input name="value" value="${escapeHtml(bare ?? "")}" placeholder="${escapeHtml(t("locality.noBare"))}">${saveButton}
+           ${loc.bareNameSources[l] === "curated" ? resetButton("bare_name_" + l) : ""}
+         </form>`
+      : bare != null ? `<strong>${escapeHtml(bare)}</strong>` : `<span class="hint-text">${escapeHtml(t("locality.noBare"))}</span>`;
+    return `<dt>${l}</dt><dd>
+      <div>${nameHtml} → ${curator ? "" : target}${curatedBadge(loc.bareNameSources[l])}
+        ${how ? `<span class="badge loc-reason ${REASON_CLASS[how] ?? ""}" title="${escapeHtml(how)}">${escapeHtml(t("locality.reason." + how))}</span>` : ""}</div>
+      ${curator ? target : ""}</dd>`;
+  };
+
+  return `
+    <section class="locality">
+      ${warnings.map((w) => `<p class="error-text">${escapeHtml(w)}</p>`).join("")}
+      <div class="loc-place">${loc.label != null ? localityHtml(loc.label) : `<span class="error-text">${escapeHtml(loc.code ?? "-")}</span>`}${curatedBadge(loc.source)}</div>
+      ${curator ? `
+      <form class="inline-form name-form" id="locality-form">
+        <select name="code">${options.map((o) => `<option value="${escapeHtml(o.code)}"${o.code === loc.code ? " selected" : ""}>${escapeHtml(o.label)}</option>`).join("")}</select>
+        ${saveButton}${loc.source === "curated" ? resetButton("locality_code") : ""}
+      </form>` : ""}
+      ${langs.length ? `<dl>${langs.map(nameRow).join("")}</dl>` : ""}
+      <span class="error-text" id="locality-error"></span>
+    </section>`;
 }
 
 // Alle talen uit chb.quay_names/stop_names, de default van het taalgebied en (curator) waarom die afwijkt.
@@ -1588,7 +1673,34 @@ function wirePanelActions(detail) {
   document.getElementById("streetview-btn")?.addEventListener("click", () => openStreetViewDialog(detail));
 
   // Leeg opslaan = curatornaam weg, de bronnaam geldt weer.
-  document.querySelectorAll(".name-form").forEach((form) => {
+  // Plaats: via chb.set_attribute/delete_attribute (markeert als nagekeken); "terug naar afgeleid" = de gecureerde sleutel wissen.
+  const localityWrite = (key, init) => async (event) => {
+    event.preventDefault();
+    const errorEl = document.getElementById("locality-error");
+    errorEl.textContent = "";
+    const request = init(event);
+    if (!request) return;
+    try {
+      await apiFetch("/api/stops/" + detail.id + "/attributes/" + key(event), request);
+      await selectStop(detail.id);
+    } catch (e) {
+      showActionError(errorEl, e);
+    }
+  };
+  document.getElementById("locality-form")?.addEventListener("submit", localityWrite(() => "locality_code",
+    (e) => ({ method: "PUT", body: JSON.stringify({ value: e.target.elements.code.value }) })));
+  document.querySelectorAll(".loc-bare-form").forEach((form) => form.addEventListener("submit", localityWrite(
+    () => "bare_name_" + form.dataset.lang,
+    () => {
+      // Leeg = geen eigen kale naam: een gecureerde wissen, anders niets te doen.
+      const value = form.elements.value.value.trim();
+      if (value) return { method: "PUT", body: JSON.stringify({ value }) };
+      return detail.locality.bareNameSources[form.dataset.lang] === "curated" ? { method: "DELETE" } : null;
+    })));
+  document.querySelectorAll(".loc-reset").forEach((button) => button.addEventListener("click", localityWrite(
+    () => button.dataset.key, () => ({ method: "DELETE" }))));
+
+  document.querySelectorAll(".name-form:not(.loc-bare-form):not(#locality-form)").forEach((form) => {
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const errorEl = document.getElementById("name-error");

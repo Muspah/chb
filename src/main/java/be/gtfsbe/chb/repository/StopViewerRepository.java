@@ -1,6 +1,7 @@
 package be.gtfsbe.chb.repository;
 
 import be.gtfsbe.chb.dto.BrusselsNames;
+import be.gtfsbe.chb.dto.Locality;
 import be.gtfsbe.chb.dto.DuplicateNameGroup;
 import be.gtfsbe.chb.dto.DuplicateQuay;
 import be.gtfsbe.chb.dto.IdentifierConflict;
@@ -307,6 +308,22 @@ public class StopViewerRepository {
         ORDER BY 2
         """;
 
+    // ndov V220 (#227): plaats en kale namen, alles uit de view; de viewer leidt zelf niets af.
+    private static final String QUAY_LOCALITY_SQL = "SELECT * FROM geocoding.quay_locality_effective WHERE quay_id = ?";
+    // && ST_Expand: bbox-voorfilter op de gist-index; de geography-cast alleen kan die niet gebruiken (1,8 s i.p.v. ~35 ms).
+    private static final String LOCALITY_OPTIONS_SQL = """
+        SELECT t.code, geocoding.place_label(t.code) AS label
+        FROM chb.quay q JOIN geocoding.topographic_place t ON t.kind = 'sub_municipality'
+          AND t.geom && ST_Expand(q.geom, 0.04) AND ST_DWithin(t.geom::geography, q.geom::geography, 2000)
+        WHERE q.id = ? ORDER BY 2
+        """;
+    // = ANY(ARRAY(...)): een join op de view duwt quay_id niet door de GROUP BY heen (400 ms i.p.v. 3 ms).
+    private static final String QUAY_LOCALITIES_SQL = """
+        SELECT quay_id, locality_code, locality FROM geocoding.quay_locality_effective
+        WHERE quay_id = ANY (ARRAY(SELECT id FROM chb.quay WHERE stop_id = ? AND merged_into_id IS NULL))
+        ORDER BY locality, quay_id
+        """;
+
     /**
      * Haalt hoofdrij, first/last-seen, attributen, bronnen en kinderen op als één multi-statement
      * call: pgjdbc pipelinet die in één netwerk-round-trip. Dat is de moeite zodra de database
@@ -331,10 +348,10 @@ public class StopViewerRepository {
             + (quay ? "id" : "stop_id") + " = ? ORDER BY q.name, rs.source_schema"
             + ";SELECT identifier_id, scheme, value, origin, note, created_at FROM chb.identifier_resolved WHERE "
             + (quay ? "quay_id" : "stop_id") + " = ? ORDER BY scheme, value, origin"
-            + (quay ? "" : ";" + CHILDREN_SQL);
+            + (quay ? ";" + QUAY_LOCALITY_SQL + ";" + LOCALITY_OPTIONS_SQL : ";" + CHILDREN_SQL + ";" + QUAY_LOCALITIES_SQL);
         Object[] params = quay
-            ? new Object[] {id, id, id, id, id}
-            : new Object[] {id, id, id, id, id, id, DELETED_ATTRIBUTE_KEY, id};
+            ? new Object[] {id, id, id, id, id, id, id}
+            : new Object[] {id, id, id, id, id, id, DELETED_ATTRIBUTE_KEY, id, id};
         return jdbcTemplate.execute((java.sql.Connection con) -> {
             try (java.sql.PreparedStatement ps = con.prepareStatement(sql)) {
                 for (int i = 0; i < params.length; i++) {
@@ -422,12 +439,41 @@ public class StopViewerRepository {
                     textArray(childRs, "source_schemas")));
             }
         }
+        Locality locality = null;
+        List<Locality.Option> localityOptions = new ArrayList<>();
+        List<Locality.QuayPlace> quayLocalities = new ArrayList<>();
+        ps.getMoreResults();
+        ResultSet locRs = ps.getResultSet();
+        if (quay) {
+            if (locRs.next()) {
+                Map<String, String> bare = new LinkedHashMap<>();
+                Map<String, String> bareSource = new LinkedHashMap<>();
+                for (String l : List.of("nl", "fr", "de")) {
+                    if (locRs.getString("bare_name_" + l) != null) {
+                        bare.put(l, locRs.getString("bare_name_" + l));
+                        bareSource.put(l, locRs.getString("bare_name_" + l + "_source"));
+                    }
+                }
+                locality = new Locality(locRs.getString("locality_code"), locRs.getString("locality_source"),
+                    locRs.getString("locality"), locRs.getString("locality_error"), locRs.getString("reason"), bare, bareSource);
+            }
+            ps.getMoreResults();
+            ResultSet optRs = ps.getResultSet();
+            while (optRs.next()) {
+                localityOptions.add(new Locality.Option(optRs.getString("code"), optRs.getString("label")));
+            }
+        } else {
+            while (locRs.next()) {
+                quayLocalities.add(new Locality.QuayPlace(locRs.getLong("quay_id"), locRs.getString("locality_code"), locRs.getString("locality")));
+            }
+        }
         StopNameCache.Names n = names.get(rowId);
         return Optional.of(new StopDetail(rowId, name, names.display(rowId, lang, name), stopType, publicCode, lat, lon,
             synthetic, wrapper, quay, parentId, path, attributes, sources, children, reviewedAt, deletedAt, disabledAt,
             firstSeen, lastSeen, kind, transportMode, otherModes,
             n == null ? Map.of() : n.names(), n == null ? null : n.defaultName(), n == null ? null : n.defaultLang(),
-            n == null ? null : n.nameReason(), sourceStation, identifiers, inWrapper));
+            n == null ? null : n.nameReason(), sourceStation, identifiers, inWrapper,
+            locality, localityOptions, quayLocalities));
     }
 
     /** "general > StopPlace [> quay]" met weergavenamen; path_ids/path_names zijn parallelle arrays (NULL = geen parent). */
