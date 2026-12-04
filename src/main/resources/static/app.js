@@ -1097,12 +1097,22 @@ function renderPanel(detail, history) {
     ${moveSection}
     ${recomputeSection}
     ${childrenSection}
-    <section>
-      <h3>${escapeHtml(t("panel.attributesHeading"))}</h3>
+    ${collapsibleSection("attributes", t("panel.attributesHeading"), `
       <table id="attr-table"><tbody>
         ${Object.entries(detail.attributes).filter(([k]) => !/^name_[a-z]{2,3}$/.test(k)).map(([k, v]) => attributeRow(detail.id, k, v)).join("")}
       </tbody></table>
-    </section>
+      ${state.me.curator ? `
+      <h4>${escapeHtml(t("panel.attrAddHeading"))}</h4>
+      <form class="inline-form" id="attr-form">
+        <label>${escapeHtml(t("common.key"))}
+          <input name="key" required>
+        </label>
+        <label>${escapeHtml(t("common.value"))}
+          <input name="value" required>
+        </label>
+        <button type="submit">${escapeHtml(t("common.save"))}</button>
+        <span class="error-text" id="attr-error"></span>
+      </form>` : ""}`)}
     ${deleteSection}
   `;
 
@@ -1341,12 +1351,9 @@ function renderIdentifiersSection(detail) {
         <button type="submit">${escapeHtml(t("identifiers.add"))}</button>
         <span class="error-text" id="identifier-error"></span>
       </form>` : "";
-  return `
-    <section>
-      <h3>${escapeHtml(t("identifiers.heading"))}</h3>
+  return collapsibleSection("identifiers", t("identifiers.heading"), `
       ${ids.length ? `<table><tbody>${rows}</tbody></table>` : `<p class="hint-text">${escapeHtml(t("identifiers.none"))}</p>`}
-      ${form}
-    </section>`;
+      ${form}`);
 }
 
 /** Client-side voorcontrole met de regex van het schema; de database (UC008) blijft het echte vangnet. */
@@ -1413,19 +1420,6 @@ ${typeField}
         <span class="error-text" id="edit-error"></span>
       </form>
     </section>
-    <section>
-      <h3>${escapeHtml(t("panel.attrAddHeading"))}</h3>
-      <form class="inline-form" id="attr-form">
-        <label>${escapeHtml(t("common.key"))}
-          <input name="key" required>
-        </label>
-        <label>${escapeHtml(t("common.value"))}
-          <input name="value" required>
-        </label>
-        <button type="submit">${escapeHtml(t("common.save"))}</button>
-        <span class="error-text" id="attr-error"></span>
-      </form>
-    </section>
   `;
 }
 
@@ -1435,12 +1429,20 @@ function formatTimestamp(iso) {
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleString(getLocale());
 }
 
+// Standaard dichtgeklapte sectie; open/dicht blijft bewaard over herrenderen heen (bv. na een attribuut wissen).
+const openSections = new Set();
+function collapsibleSection(key, heading, body) {
+  return `<section><details data-section="${key}"${openSections.has(key) ? " open" : ""}>
+    <summary><h3>${escapeHtml(heading)}</h3></summary>${body}</details></section>`;
+}
+
 function renderHistorySection(history) {
+  const heading = t("panel.historyHeading");
   if (!history) {
-    return `<section><h3>${escapeHtml(t("panel.historyHeading"))}</h3><p class="hint-text">${escapeHtml(t("panel.historyUnavailable"))}</p></section>`;
+    return collapsibleSection("history", heading, `<p class="hint-text">${escapeHtml(t("panel.historyUnavailable"))}</p>`);
   }
   if (history.length === 0) {
-    return `<section><h3>${escapeHtml(t("panel.historyHeading"))}</h3><p class="hint-text">${escapeHtml(t("panel.historyEmpty"))}</p></section>`;
+    return collapsibleSection("history", heading, `<p class="hint-text">${escapeHtml(t("panel.historyEmpty"))}</p>`);
   }
   const rows = history.map((entry) => `
     <tr>
@@ -1450,18 +1452,19 @@ function renderHistorySection(history) {
       <td>${escapeHtml(entry.oldValue)} &rarr; ${escapeHtml(entry.newValue)}</td>
       <td>${escapeHtml(entry.note)}</td>
     </tr>`).join("");
-  return `
-    <section>
-      <h3>${escapeHtml(t("panel.historyHeading"))}</h3>
+  return collapsibleSection("history", heading, `
       <table>
         <thead><tr><th>${escapeHtml(t("panel.historyWhen"))}</th><th>${escapeHtml(t("panel.historyWho"))}</th><th>${escapeHtml(t("panel.historyType"))}</th><th>${escapeHtml(t("panel.historyChange"))}</th><th>${escapeHtml(t("panel.historyNote"))}</th></tr></thead>
         <tbody>${rows}</tbody>
-      </table>
-    </section>`;
+      </table>`);
 }
 
 function wirePanelActions(detail) {
   document.getElementById("panel-close").onclick = closePanel;
+
+  document.querySelectorAll("#panel-content details[data-section]").forEach((d) => {
+    d.addEventListener("toggle", () => d.open ? openSections.add(d.dataset.section) : openSections.delete(d.dataset.section));
+  });
 
   document.querySelectorAll(".child-row").forEach((row) => {
     row.addEventListener("click", () => selectStop(Number(row.dataset.id)));
