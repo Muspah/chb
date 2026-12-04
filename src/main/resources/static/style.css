@@ -593,6 +593,22 @@ button, input, select {
   margin-top: 0.25rem;
 }
 
+#panel-content form.name-form {
+  flex-direction: row;
+  align-items: center;
+  margin-top: 0;
+}
+
+#panel-content form.name-form input {
+  flex: 1;
+  min-width: 0;
+}
+
+#panel-content .icon-button {
+  display: inline-flex;
+  padding: 0.4rem;
+}
+
 #panel-content label {
   font-size: 0.78rem;
   font-weight: 600;

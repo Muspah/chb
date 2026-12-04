@@ -1080,6 +1080,7 @@ function renderPanel(detail, history) {
     ${monomodalModeGap(detail) ? `<p class="error-text">${escapeHtml(t("panel.monomodalNoMode"))} <a href="#" id="mode-mismatch-link">${escapeHtml(t("toolbar.modeMismatches"))}</a></p>` : ""}
     ${detail.kind === "general" && detail.transportMode && !detail.otherTransportModes?.length ? `<p class="error-text">${escapeHtml(t("panel.generalSingleMode"))} ${helpLink("general")}</p>` : ""}
     <dl>
+      ${detail.attributes._resolved_address ? `<dt>${escapeHtml(t("panel.address"))}</dt><dd>${escapeHtml(detail.attributes._resolved_address)}</dd>` : ""}
       <dt>${escapeHtml(t("panel.transportMode"))}</dt><dd>${escapeHtml(modesText(detail))}</dd>
       <dt>${escapeHtml(t("panel.publicCode"))}</dt><dd>${escapeHtml(detail.publicCode || "-")}</dd>
       <dt>${escapeHtml(t("panel.origin"))}</dt><dd>${sourcesLine}</dd>
@@ -1293,6 +1294,7 @@ function loadGoogleMaps() {
 // Alle talen uit chb.quay_names/stop_names, de default van het taalgebied en (curator) waarom die afwijkt.
 // Curator: per taal een veld voor attribuut name_<taal> (chb.set_attribute); leeg = de naam uit de bron.
 const NAME_LANGS = ["nl", "fr", "de", "en"];
+const SAVE_ICON = '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/>';
 
 function renderNamesSection(detail) {
   const names = detail.names || {};
@@ -1306,7 +1308,7 @@ function renderNamesSection(detail) {
         <dt>${escapeHtml(lang)}</dt>
         <dd><form class="inline-form name-form" data-lang="${escapeHtml(lang)}">
           <input name="value" value="${escapeHtml(curated[lang] || "")}" placeholder="${escapeHtml(names[lang] || "")}">
-          <button type="submit" class="secondary">${escapeHtml(t("common.save"))}</button>
+          <button type="submit" class="icon-button" title="${escapeHtml(t("common.save"))}" aria-label="${escapeHtml(t("common.save"))}">${svgIcon(SAVE_ICON, 16, 2)}</button>
         </form></dd>`
     : `<dt>${escapeHtml(lang)}</dt><dd>${escapeHtml(names[lang])}</dd>`;
   return `
@@ -1314,7 +1316,7 @@ function renderNamesSection(detail) {
       <h3>${escapeHtml(t("panel.namesHeading"))} ${helpLink("names")}</h3>
       <dl>
         ${langs.map(row).join("")}
-        <dt>${escapeHtml(t("panel.defaultName"))}</dt>
+        <dt title="${escapeHtml(t("panel.defaultName"))}">${escapeHtml(t("panel.defaultNameShort"))}</dt>
         <dd>${escapeHtml(detail.defaultName || "-")}${detail.defaultLang ? ` <span class="hint-text">(${escapeHtml(detail.defaultLang)})</span>` : ""}</dd>
         ${state.me.curator && detail.nameReason ? `<dt>${escapeHtml(t("panel.nameReason"))}</dt><dd>${escapeHtml(detail.nameReason)}</dd>` : ""}
       </dl>
