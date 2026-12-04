@@ -1150,7 +1150,7 @@ function renderStreetViewSection(detail) {
 // Maps JavaScript API pas laden als een curator op "Richten" klikt: alleen dat kost (Dynamic Street View).
 let googleMapsLoading;
 function loadGoogleMaps() {
-  googleMapsLoading ??= new Promise((resolve, reject) => {
+  googleMapsLoading = googleMapsLoading || new Promise((resolve, reject) => {
     window.chbGoogleMapsReady = resolve;
     const script = document.createElement("script");
     script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(state.me.googleMapsKey)}&loading=async&callback=chbGoogleMapsReady`;
