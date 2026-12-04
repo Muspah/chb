@@ -457,16 +457,20 @@ function initMap() {
   wireMapHover();
 }
 
-// De modus-iconen (MODE_ICONS, wit) als afbeeldingen voor de stop-icon-laag.
+// De modus-iconen (MODE_ICONS en STATION_ICONS, wit) als afbeeldingen voor de stop-icon-laag.
 function loadModeIcons() {
   const ratio = Math.max(1, Math.round(window.devicePixelRatio || 1));
-  return Promise.all(Object.keys(MODE_ICONS).map((mode) => new Promise((resolve) => {
+  const icons = [
+    ...Object.entries(MODE_ICONS).map(([mode, paths]) => ["mode-" + mode, paths]),
+    ...Object.entries(STATION_ICONS).map(([mode, paths]) => ["station-" + mode, paths]),
+  ];
+  return Promise.all(icons.map(([name, paths]) => new Promise((resolve) => {
     const size = 12 * ratio;
-    const svg = modeIcon(mode, size, 2.5).replace('stroke="currentColor"', 'stroke="#ffffff"')
+    const svg = svgIcon(paths, size, 2.5).replace('stroke="currentColor"', 'stroke="#ffffff"')
       .replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ');
     const img = new Image(size, size);
     img.onload = () => {
-      state.map.addImage("mode-" + mode, img, { pixelRatio: ratio });
+      state.map.addImage(name, img, { pixelRatio: ratio });
       resolve();
     };
     img.onerror = resolve; // geen icoon is geen ramp, de stip blijft
@@ -599,6 +603,7 @@ let loadStopsGeneration = 0;
 const FLAG_DISABLED = 1;
 const FLAG_REVIEWED = 2;
 const FLAG_MODELESS = 4;
+const FLAG_STATION = 8;
 
 async function loadStops({ quiet = false } = {}) {
   // Altijd de volledige set (~92K, compact) met vlaggen: de server cachet hem en de browser hervalideert
@@ -715,7 +720,8 @@ function mapFeature(props) {
     return { type: "Feature", id: props.id, geometry: { type: "Polygon", coordinates: [props.ring] }, properties: { id: props.id, f: props.flags } };
   }
   const p = { id: props.id, f: props.flags, k: props.disabledAt ? "d" : props.isSynthetic ? "g" : "s" };
-  if (MODE_ICONS[props.transportMode]) p.icon = "mode-" + props.transportMode;
+  if (props.flags & FLAG_STATION && STATION_ICONS[props.transportMode]) p.icon = "station-" + props.transportMode;
+  else if (MODE_ICONS[props.transportMode]) p.icon = "mode-" + props.transportMode;
   return { type: "Feature", id: props.id, geometry: { type: "Point", coordinates: [props.lon, props.lat] }, properties: p };
 }
 
@@ -956,8 +962,17 @@ const MODE_ICONS = {
   rail: '<path d="M8 3v18M16 3v18M5 7h14M5 12h14M5 17h14"/>',
 };
 
+// Bus- en tramstation: kleiner voertuig onder een dakje, zie FLAG_STATION.
+const STATION_ICONS = {
+  bus: '<path d="M3 8l9-5 9 5"/><rect x="7" y="10" width="10" height="9" rx="1.5"/><path d="M7 15h10M9 19v2M15 19v2"/>',
+  tram: '<path d="M3 8l9-5 9 5"/><rect x="7" y="10" width="10" height="8" rx="1.5"/><path d="M7 14h10M9 21l1-3M15 21l-1-3"/>',
+};
+
 function modeIcon(mode, size, strokeWidth) {
-  const icon = MODE_ICONS[mode];
+  return svgIcon(MODE_ICONS[mode], size, strokeWidth);
+}
+
+function svgIcon(icon, size, strokeWidth) {
   return icon ? `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg>` : "";
 }
 
