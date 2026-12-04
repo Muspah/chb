@@ -35,7 +35,8 @@ is er niet meer om te bewerken.
 De knop "Street View" bij een quay opent het beeld groot. Klik daar "Richten", loop in het panorama naar de juiste
 plek, draai naar de halte en sla op (attribuut `streetview` = `lat,lon,heading,pitch`). Is het dagquotum
 op, plak dan een Street View-link uit Google Maps in het veld eronder. Is het standaardbeeld al goed, klik dan
-"Klopt zo": ook dat telt als bevestigd. De werklijst "Street View te bevestigen" onder Review toont elke quay
+"Klopt zo": ook dat telt als bevestigd. Geen bruikbaar beeld (afgesloten weg, nieuwe of tijdelijke
+halte)? Klik "Street View onmogelijk" (`streetview` = `none`); ook dat telt als afgehandeld. De werklijst "Street View te bevestigen" onder Review toont elke quay
 waarvoor dat nog moet.
 
 De werklijst "Locatie verdacht" toont quays waarvan de locatie verkeerd lijkt: de Street View-camera staat meer

@@ -1118,7 +1118,8 @@ function renderPanel(detail, history) {
   showCameraSuggestion(detail);
 }
 
-// Street View bij een quay. Attribuut streetview = "lat,lon,heading,pitch" (curator richt het panorama);
+// Street View bij een quay. Attribuut streetview = "lat,lon,heading,pitch" (curator richt het panorama) of "none"
+// (Street View onmogelijk; streetViewPov valt dan terug op de halte);
 // zonder attribuut kiest Google het dichtste panorama bij de halte, kijkrichting noord.
 // Met key de officiële Maps Embed API (gratis); zonder key de sleutelloze, ongedocumenteerde svembed.
 function streetViewPov(detail) {
@@ -1183,6 +1184,7 @@ function openStreetViewDialog(detail) {
     <div id="streetview-box"><iframe class="streetview" src="${escapeHtml(embed)}" loading="lazy" title="${escapeHtml(t("panel.streetViewHeading"))}"></iframe></div>
     <p><a href="${escapeHtml(open)}" target="_blank" rel="noopener">${escapeHtml(t("panel.streetViewOpen"))}</a></p>
     ${state.me.curator ? `
+    ${detail.attributes?.streetview === "none" ? `<p class="hint-text">${escapeHtml(t("panel.streetViewNoneSet"))}</p>` : `<button class="secondary" id="streetview-none">${escapeHtml(t("panel.streetViewNone"))}</button>`}
     ${detail.attributes?.streetview ? "" : `<button class="secondary" id="streetview-confirm">${escapeHtml(t("panel.streetViewConfirm"))}</button>`}
     ${key ? `<button class="secondary" id="streetview-aim">${escapeHtml(t("panel.streetViewAim"))}</button>
     <span id="streetview-aiming" hidden>
@@ -1225,6 +1227,12 @@ function openStreetViewDialog(detail) {
   // Het standaardbeeld is goed: toch opslaan, zodat de quay als bevestigd telt (rapport: quays zonder streetview).
   document.getElementById("streetview-confirm")?.addEventListener("click", () => guarded(async () => {
     await apiFetch("/api/stops/" + detail.id + "/attributes/streetview", { method: "PUT", body: JSON.stringify({ value: streetViewPov(detail).join(",") }) });
+    closeDialog();
+    await selectStop(detail.id);
+  }));
+  // Geen bruikbaar beeld (afgesloten weg, nieuwe of tijdelijke halte): afgehandeld, tot de import de quay verplaatst (V217).
+  document.getElementById("streetview-none")?.addEventListener("click", () => guarded(async () => {
+    await apiFetch("/api/stops/" + detail.id + "/attributes/streetview", { method: "PUT", body: JSON.stringify({ value: "none" }) });
     closeDialog();
     await selectStop(detail.id);
   }));

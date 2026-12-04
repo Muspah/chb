@@ -749,7 +749,7 @@ public class StopViewerRepository {
 
     /**
      * Quays waarvan de locatie verdacht lijkt, verste eerst. Uit streetview (lat,lon,heading,pitch van de camera): de camera
-     * staat ver van de quay, of de curator kijkt van de quay weg. Uit de bronnen: hun locaties liggen onderling ver uiteen
+     * staat ver van de quay, of de curator kijkt van de quay weg (streetview = 'none', "onmogelijk", heeft geen camera). Uit de bronnen: hun locaties liggen onderling ver uiteen
      * (onderling, zodat een verplaatsing door een curator niet meetelt); een bevestigde Street View haalt dat signaal weg.
      */
     public List<LocationSuspect> findLocationSuspects(String query, int limit, int offset) {
@@ -763,6 +763,7 @@ public class StopViewerRepository {
                 SELECT l.id, l.path, ST_DistanceSphere(c.pt, ST_MakePoint(l.lon, l.lat)) AS m,
                     abs(mod((degrees(ST_Azimuth(c.pt::geography, ST_MakePoint(l.lon, l.lat)::geography)) - v[3] + 540)::numeric, 360) - 180) AS angle
                 FROM live l JOIN chb.quay_attribute a ON a.quay_id = l.id AND a.key = 'streetview'
+                    AND a.value ~ '^-?[0-9.]+(,-?[0-9.]+){3}$'
                 CROSS JOIN LATERAL (SELECT string_to_array(a.value, ',')::float8[] AS v) p
                 CROSS JOIN LATERAL (SELECT ST_SetSRID(ST_MakePoint(v[2], v[1]), 4326) AS pt) c
             ), src AS (
