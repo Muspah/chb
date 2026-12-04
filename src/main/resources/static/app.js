@@ -1395,7 +1395,7 @@ function renderQuayLocality(detail, info) {
         ${curator && loc.code && !loc.error ? `<button type="button" class="icon-button secondary" id="place-edit-btn" title="${escapeHtml(t("place.edit"))}" aria-label="${escapeHtml(t("place.edit"))}">${svgIcon(PENCIL_ICON, 14, 2)}</button>` : ""}</div>
       ${curator ? `
       <form class="inline-form name-form" id="locality-form">
-        <select name="code">${options.map((o) => `<option value="${escapeHtml(o.code)}"${o.code === loc.code ? " selected" : ""}>${escapeHtml(o.label)}</option>`).join("")}</select>
+        <select name="code" required>${loc.code ? "" : `<option value="" selected disabled>${escapeHtml(t("locality.choose"))}</option>`}${options.map((o) => `<option value="${escapeHtml(o.code)}"${o.code === loc.code ? " selected" : ""}>${escapeHtml(o.label)}</option>`).join("")}</select>
         ${saveButton}${loc.source === "curated" ? resetButton("locality_code") : ""}
       </form>` : ""}
       ${langs.length ? `<dl>${langs.map(nameRow).join("")}</dl>` : ""}
@@ -2821,7 +2821,8 @@ function showPlaceOutline(place) {
     state.map.addLayer({ id: "place-outline", type: "line", source: "place-outline",
       paint: { "line-color": "#a84a1f", "line-width": 2, "line-dasharray": [2, 1.5] } });
   }
-  const points = data.geometry.coordinates.flat(2);
+  // ST_SimplifyPreserveTopology kan van een MultiPolygon een Polygon maken: diepte volgens het type.
+  const points = data.geometry.coordinates.flat(data.geometry.type === "MultiPolygon" ? 2 : 1);
   state.map.fitBounds(ringBounds(points), { padding: 60 });
 }
 
