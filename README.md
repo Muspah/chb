@@ -62,3 +62,6 @@ Groeperen of Samenvoegen. Namen per taal in het blok "Namen", attributen alleen 
 Een gekozen type en een aangevulde modus blijven staan tot de import echt iets anders ziet (bv. nieuwe
 ritten met een andere modus). Dan wint de import, en de geschiedenis van de halte toont het met de
 notitie `overrides curatie`.
+
+Verplaatst de import (of een ander systeem, geen curator) een quay meer dan 10 m, dan vervalt zijn bevestigde
+Street View (`streetview`). Kijk het beeld dan opnieuw na.
