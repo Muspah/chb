@@ -218,6 +218,7 @@ function wireLogout() {
 // --- Taal -----------------------------------------------------------------
 
 function applyLangSwitchUi() {
+  document.getElementById("lang-current").textContent = getLang().toUpperCase();
   document.querySelectorAll(".lang-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.lang === getLang());
   });
@@ -245,6 +246,7 @@ function refreshDynamicUiForLangChange() {
 function wireLangSwitch() {
   document.querySelectorAll(".lang-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
+      document.getElementById("lang-menu").open = false;
       if (btn.dataset.lang === getLang()) return;
       setLang(btn.dataset.lang);
       applyStaticTranslations(document);
@@ -2031,13 +2033,14 @@ function wireViewMenu() {
       applyMapFilter();
     });
   }
-  // Blijft open bij een klik op een toggle (meerdere na elkaar), dicht ernaast en met Escape.
-  const menu = document.getElementById("view-menu");
+  // Menu's in de bovenbalk: dicht bij een klik ernaast en met Escape. "Weergave" blijft open bij een
+  // klik op een toggle (meerdere na elkaar); het taalmenu sluit zelf bij een keuze (wireLangSwitch).
+  const menus = document.querySelectorAll("#auth-area .toolbar-menu");
   document.addEventListener("click", (event) => {
-    if (!menu.contains(event.target)) menu.open = false;
+    for (const menu of menus) if (!menu.contains(event.target)) menu.open = false;
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") menu.open = false;
+    if (event.key === "Escape") for (const menu of menus) menu.open = false;
   });
 }
 

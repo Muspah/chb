@@ -44,12 +44,15 @@ De Lijn, NMBS/SNCB, TEC and other operators on one searchable map.</p>
           <button type="button" id="btn-hide-modeless" class="tbtn"><span id="hide-modeless-label" class="tbtn-label">Show stops without mode</span></button>
         </div>
       </details>
-      <div id="lang-switch" role="group" data-i18n-aria-label="app.langSwitchAria" aria-label="Language">
-        <button type="button" class="lang-btn" data-lang="en">EN</button>
-        <button type="button" class="lang-btn" data-lang="nl">NL</button>
-        <button type="button" class="lang-btn" data-lang="de">DE</button>
-        <button type="button" class="lang-btn" data-lang="fr">FR</button>
-      </div>
+      <details id="lang-menu" class="toolbar-menu">
+        <summary class="toggle-pill" data-i18n-aria-label="app.langSwitchAria" aria-label="Language" id="lang-current">EN</summary>
+        <div class="toolbar-menu-items">
+          <button type="button" class="tbtn lang-btn" data-lang="en" lang="en">English</button>
+          <button type="button" class="tbtn lang-btn" data-lang="nl" lang="nl">Nederlands</button>
+          <button type="button" class="tbtn lang-btn" data-lang="de" lang="de">Deutsch</button>
+          <button type="button" class="tbtn lang-btn" data-lang="fr" lang="fr">Français</button>
+        </div>
+      </details>
       <span id="user-badge">
         <svg class="user-avatar" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="8" r="4"/>

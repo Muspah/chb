@@ -200,38 +200,6 @@ button, input, select {
   flex: none;
 }
 
-#lang-switch {
-  display: flex;
-  gap: 2px;
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: var(--radius-sm);
-  padding: 2px;
-  flex: none;
-}
-
-.lang-btn {
-  border: none;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.72);
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  padding: 0.32rem 0.5rem;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.lang-btn:hover {
-  background: rgba(255, 255, 255, 0.16);
-  color: white;
-}
-
-.lang-btn.active {
-  background: white;
-  color: var(--brand-800);
-}
-
 #user-badge {
   display: flex;
   align-items: center;
@@ -795,12 +763,12 @@ button, input, select {
   background: var(--surface-100);
 }
 
-/* Menu "Weergave" in de bovenbalk: klapt naar onder open, met menu- i.p.v. pil-opmaak. */
+/* Menu's "Weergave" en taal in de bovenbalk: klapt naar onder open, met menu- i.p.v. pil-opmaak. */
 #auth-area .toolbar-menu[open] summary {
   background: rgba(255, 255, 255, 0.22);
 }
 
-#view-menu .toolbar-menu-items {
+#auth-area .toolbar-menu-items {
   top: 100%;
   bottom: auto;
   margin: 0.5rem 0 0;
@@ -819,6 +787,11 @@ button, input, select {
 
 #auth-area .toolbar-menu-items .tbtn:hover {
   background: var(--surface-100);
+}
+
+#auth-area .toolbar-menu-items .tbtn.active {
+  background: var(--brand-700);
+  color: white;
 }
 
 /* Ook smal: in het menu is er plek voor de tekst. */
