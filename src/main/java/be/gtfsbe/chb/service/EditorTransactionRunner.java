@@ -10,6 +10,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.function.Function;
@@ -62,7 +63,8 @@ public class EditorTransactionRunner {
             names.refreshSoon();
             mapCache.invalidate();
             return result;
-        } catch (DataAccessException e) {
+        } catch (DataAccessException | TransactionSystemException e) {
+            // TransactionSystemException: a deferred constraint trigger (e.g. guard_rail_uic) refused at COMMIT.
             CuratorActionException translated = translate(e);
             if (translated == null) {
                 throw e;
@@ -73,7 +75,7 @@ public class EditorTransactionRunner {
     }
 
     /** {@code null} = geen weigering die we kennen (bv. verbindingsfout): laat de 500 maar staan. */
-    static CuratorActionException translate(DataAccessException e) {
+    static CuratorActionException translate(RuntimeException e) {
         PSQLException pg = null;
         for (Throwable t = e; t != null; t = t.getCause()) {
             if (t instanceof PSQLException p) {
