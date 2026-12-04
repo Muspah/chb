@@ -2148,6 +2148,7 @@ function wireReport() {
   document.getElementById("btn-name-issues").addEventListener("click", openNameIssuesDialog);
   document.getElementById("btn-tec-cities").addEventListener("click", openTecCitiesDialog);
   document.getElementById("btn-multimode-quays").addEventListener("click", openMultimodeQuaysDialog);
+  document.getElementById("btn-streetview").addEventListener("click", openStreetViewReportDialog);
   document.getElementById("btn-mode-mismatches").addEventListener("click", openModeMismatchesDialog);
   document.getElementById("btn-brussels-names").addEventListener("click", openBrusselsNamesDialog);
   document.getElementById("btn-duplicate-quays").addEventListener("click", openDuplicateQuaysDialog);
@@ -2515,6 +2516,59 @@ async function openTecCitiesDialog() {
 
   reasonSelect.addEventListener("change", render);
   render();
+}
+
+// Quays zonder bevestigde Street View (attribuut streetview). Een verplaatsing door de import (ndov V217) zet ze terug.
+async function openStreetViewReportDialog() {
+  showDialog(`
+    <h2>${escapeHtml(t("toolbar.streetView"))}</h2>
+    <p class="hint-text">${escapeHtml(t("streetViewReport.hint"))}</p>
+    <p class="hint-text" id="sv-report-count">${escapeHtml(t("common.loading"))}</p>
+    <input type="search" id="sv-report-search" placeholder="${escapeHtml(t("report.filterPlaceholder"))}">
+    <ul id="sv-report-list"></ul>
+    <button type="button" class="secondary" id="sv-report-more" hidden>${escapeHtml(t("report.loadMore"))}</button>
+    <div class="dialog-actions">
+      <button type="button" class="secondary" id="sv-report-close">${escapeHtml(t("common.close"))}</button>
+    </div>
+  `);
+  document.getElementById("sv-report-close").addEventListener("click", closeDialog);
+  const paging = { query: "", offset: 0, limit: 50 };
+  let debounceHandle = null;
+  let generation = 0;
+
+  async function loadPage(reset) {
+    if (reset) paging.offset = 0;
+    document.getElementById("sv-report-more").hidden = true;
+    const mine = ++generation;
+    const rows = await apiFetch("/api/review/streetview?q=" + encodeURIComponent(paging.query) + "&limit=" + paging.limit + "&offset=" + paging.offset);
+    const list = document.getElementById("sv-report-list");
+    if (mine !== generation || !list) return;
+    if (reset) {
+      list.innerHTML = rows.length ? "" : `<li class="report-item">${escapeHtml(t("streetViewReport.none"))}</li>`;
+      document.getElementById("sv-report-count").textContent = t("streetViewReport.count", { n: rows.length ? rows[0].total : 0 });
+    }
+    for (const row of rows) {
+      const li = document.createElement("li");
+      li.className = "report-item";
+      const sub = [row.transportMode, row.publicCode].filter(Boolean).join(" · ");
+      li.innerHTML = escapeHtml(row.path) + (sub ? `<div class="report-item-sub">${escapeHtml(sub)}</div>` : "");
+      li.addEventListener("click", () => {
+        closeDialog();
+        selectStop(row.id);
+      });
+      list.appendChild(li);
+    }
+    paging.offset += rows.length;
+    document.getElementById("sv-report-more").hidden = rows.length < paging.limit;
+  }
+
+  document.getElementById("sv-report-search").addEventListener("input", (event) => {
+    clearTimeout(debounceHandle);
+    paging.query = event.target.value.trim();
+    debounceHandle = setTimeout(() => loadPage(true), 250);
+  });
+  document.getElementById("sv-report-more").addEventListener("click", () => loadPage(false));
+  await loadPage(true);
 }
 
 // chb.multimode_quay (ndov V145): hoort leeg te zijn. Blijft staan bij een vervoerder zonder splitsing

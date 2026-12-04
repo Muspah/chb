@@ -11,6 +11,7 @@ import be.gtfsbe.chb.dto.MapBounds;
 import be.gtfsbe.chb.dto.GroupCandidate;
 import be.gtfsbe.chb.dto.ModeMismatch;
 import be.gtfsbe.chb.dto.MultimodeQuay;
+import be.gtfsbe.chb.dto.StreetViewWorklistItem;
 import be.gtfsbe.chb.dto.NameIssue;
 import be.gtfsbe.chb.dto.ReviewMismatch;
 import be.gtfsbe.chb.dto.RailUicWorklistItem;
@@ -715,6 +716,28 @@ public class StopViewerRepository {
             """,
             (rs, rowNum) -> new TecCityIssue(rs.getLong("quay_id"), rs.getString("name"), rs.getString("reason"),
                 rs.getString("suggestion"), rs.getString("municipality")));
+    }
+
+    /** Live quays (niet samengevoegd, uitgeschakeld of verwijderd) zonder bevestigde Street View. */
+    public List<StreetViewWorklistItem> findStreetViewUnconfirmed(String query, int limit, int offset) {
+        String sql = """
+            SELECT id, path, transport_mode, public_code, count(*) OVER () AS total FROM (
+                SELECT q.id, concat_ws(' > ', CASE WHEN NOT s.is_wrapper AND s.name <> q.name THEN s.name END, q.name) AS path,
+                    q.transport_mode, q.public_code
+                FROM chb.quay q JOIN chb.stop s ON s.id = q.stop_id
+                WHERE q.merged_into_id IS NULL AND q.disabled_at IS NULL AND s.disabled_at IS NULL
+                AND NOT EXISTS (SELECT 1 FROM chb.quay_attribute a WHERE a.quay_id = q.id AND a.key = 'streetview')
+                AND NOT EXISTS (SELECT 1 FROM chb.stop_attribute a WHERE a.stop_id = s.id AND a.key = ?)
+            ) t
+            WHERE path ILIKE ?
+            ORDER BY path, id
+            LIMIT ? OFFSET ?
+            """;
+        String likePattern = "%" + (query == null ? "" : query) + "%";
+        return jdbcTemplate.query(sql,
+            (rs, rowNum) -> new StreetViewWorklistItem(rs.getLong("id"), rs.getString("path"), rs.getString("transport_mode"),
+                rs.getString("public_code"), rs.getLong("total")),
+            DELETED_ATTRIBUTE_KEY, likePattern, limit, offset);
     }
 
     /** Controleview uit ndov V145 (#76): hoort leeg te zijn, dus geen paginering. */
