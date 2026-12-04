@@ -748,11 +748,13 @@ public class StopViewerRepository {
     private static final int SOURCES_APART_M = 25;
 
     /**
-     * Quays waarvan de locatie verdacht lijkt, verste eerst. Uit streetview (lat,lon,heading,pitch van de camera): de camera
-     * staat ver van de quay, of de curator kijkt van de quay weg (streetview = 'none', "onmogelijk", heeft geen camera). Uit de bronnen: hun locaties liggen onderling ver uiteen
-     * (onderling, zodat een verplaatsing door een curator niet meetelt); een bevestigde Street View haalt dat signaal weg.
+     * Twee werklijsten, verste eerst. {@code sources = false}, "locatie verdacht": uit een door een curator bevestigde
+     * streetview (lat,lon,heading,pitch van de camera) staat de camera ver van de quay, of kijkt de curator van de quay weg
+     * ('none', "onmogelijk", heeft geen camera). {@code sources = true}, "bronnen uiteen": de bronlocaties liggen onderling
+     * ver uiteen (onderling, zodat een verplaatsing door een curator niet meetelt); een bevestigde Street View haalt dat weg.
+     * De andere tak rekent niet: een gebonden boolean wordt een one-time filter.
      */
-    public List<LocationSuspect> findLocationSuspects(String query, int limit, int offset) {
+    public List<LocationSuspect> findLocationSuspects(String query, int limit, int offset, boolean sources) {
         String sql = """
             WITH live AS (
                 SELECT q.id, q.lat, q.lon, concat_ws(' > ', CASE WHEN NOT s.is_wrapper AND s.name <> q.name THEN s.name END, q.name) AS path
@@ -773,9 +775,9 @@ public class StopViewerRepository {
                     FROM chb.raw_stop r WHERE r.stop_id = l.id AND r.lat IS NOT NULL) r
                 WHERE r.n > 1 AND NOT EXISTS (SELECT 1 FROM chb.quay_attribute a WHERE a.quay_id = l.id AND a.key = 'streetview')
             ), hits AS (
-                SELECT id, path, 'camera' AS reason, m FROM cam WHERE m > ?
-                UNION ALL SELECT id, path, 'heading', m FROM cam WHERE m > ? AND m <= ? AND angle > ?
-                UNION ALL SELECT id, path, 'sources', m FROM src WHERE m > ?
+                SELECT id, path, 'camera' AS reason, m FROM cam WHERE NOT ? AND m > ?
+                UNION ALL SELECT id, path, 'heading', m FROM cam WHERE NOT ? AND m > ? AND m <= ? AND angle > ?
+                UNION ALL SELECT id, path, 'sources', m FROM src WHERE ? AND m > ?
             )
             SELECT id, path, reason, round(m)::int AS meters, count(*) OVER () AS total FROM hits
             WHERE path ILIKE ?
@@ -786,7 +788,8 @@ public class StopViewerRepository {
         return jdbcTemplate.query(sql,
             (rs, rowNum) -> new LocationSuspect(rs.getLong("id"), rs.getString("path"), rs.getString("reason"),
                 rs.getInt("meters"), rs.getLong("total")),
-            DELETED_ATTRIBUTE_KEY, CAMERA_FAR_M, HEADING_MIN_M, CAMERA_FAR_M, HEADING_OFF_DEG, SOURCES_APART_M,
+            DELETED_ATTRIBUTE_KEY, sources, CAMERA_FAR_M, sources, HEADING_MIN_M, CAMERA_FAR_M, HEADING_OFF_DEG,
+            sources, SOURCES_APART_M,
             likePattern, limit, offset);
     }
 

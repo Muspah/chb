@@ -24,7 +24,7 @@ const state = {
   showOnlyUnreviewed: false, // "Kaart: enkel nog te bekijken"-toggle
   showDisabled: false, // "Toon uitgeschakelde haltes"-toggle
   hideModeless: true, // "Verberg haltes zonder modus"-toggle (FLAG_MODELESS), standaard aan
-  reviewCounts: { modeMismatches: 0, duplicateQuays: 0, uicConflicts: 0, identifierConflicts: 0, streetView: 0, locationSuspects: 0 }, // tellers op de rapportenknop
+  reviewCounts: { modeMismatches: 0, duplicateQuays: 0, uicConflicts: 0, identifierConflicts: 0, streetView: 0, locationSuspects: 0, sourceSpread: 0 }, // tellers op de rapportenknop
   identifierSchemes: null, // chb.identifier_scheme, eenmaal geladen (curator)
 };
 
@@ -2197,6 +2197,7 @@ function wireReport() {
   document.getElementById("btn-multimode-quays").addEventListener("click", openMultimodeQuaysDialog);
   document.getElementById("btn-streetview").addEventListener("click", openStreetViewReportDialog);
   document.getElementById("btn-location-suspects").addEventListener("click", openLocationSuspectsDialog);
+  document.getElementById("btn-source-spread").addEventListener("click", openSourceSpreadDialog);
   document.getElementById("btn-mode-mismatches").addEventListener("click", openModeMismatchesDialog);
   document.getElementById("btn-brussels-names").addEventListener("click", openBrusselsNamesDialog);
   document.getElementById("btn-duplicate-quays").addEventListener("click", openDuplicateQuaysDialog);
@@ -2628,12 +2629,21 @@ function openStreetViewReportDialog() {
   });
 }
 
-// Quays waarvan de locatie verdacht lijkt (camera ver weg, kijkrichting ernaast, bronnen uiteen), verste eerst.
+// Quays waarvan de door een curator bevestigde Street View de locatie verdacht maakt (camera ver weg, kijkrichting ernaast).
 function openLocationSuspectsDialog() {
   return openPagedReport({
     title: t("toolbar.locationSuspects"), hint: t("locationSuspects.hint"), url: "/api/review/location-suspects",
     none: t("locationSuspects.none"), count: (n) => t("locationSuspects.count", { n }),
     sub: (row) => t("locationSuspects.reason." + row.reason, { m: row.meters }),
+  });
+}
+
+// Quays zonder bevestigde Street View waarvan de bronlocaties onderling ver uiteenliggen: een vraag, geen conclusie.
+function openSourceSpreadDialog() {
+  return openPagedReport({
+    title: t("toolbar.sourceSpread"), hint: t("sourceSpread.hint"), url: "/api/review/source-spread",
+    none: t("locationSuspects.none"), count: (n) => t("locationSuspects.count", { n }),
+    sub: (row) => t("locationSuspects.reason.sources", { m: row.meters }),
   });
 }
 
@@ -2745,6 +2755,7 @@ function refreshReviewCounts() {
   refreshIdentifierConflicts().catch(console.error);
   refreshTotal("streetView", "/api/review/streetview").catch(console.error);
   refreshTotal("locationSuspects", "/api/review/location-suspects").catch(console.error);
+  refreshTotal("sourceSpread", "/api/review/source-spread").catch(console.error);
 }
 
 // Informatieve teller (niet in het rode totaal op de rapportenknop): de total van een gepagineerde werklijst.

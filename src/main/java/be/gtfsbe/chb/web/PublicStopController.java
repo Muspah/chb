@@ -160,7 +160,14 @@ public class PublicStopController {
     public List<LocationSuspect> locationSuspects(@RequestParam(name = "q", defaultValue = "") String query,
                                                   @RequestParam(name = "limit", defaultValue = "50") int limit,
                                                   @RequestParam(name = "offset", defaultValue = "0") int offset) {
-        return repository.findLocationSuspects(query, Math.min(Math.max(limit, 1), 200), Math.max(offset, 0));
+        return repository.findLocationSuspects(query, Math.min(Math.max(limit, 1), 200), Math.max(offset, 0), false);
+    }
+
+    @GetMapping("/api/review/source-spread")
+    public List<LocationSuspect> sourceSpread(@RequestParam(name = "q", defaultValue = "") String query,
+                                              @RequestParam(name = "limit", defaultValue = "50") int limit,
+                                              @RequestParam(name = "offset", defaultValue = "0") int offset) {
+        return repository.findLocationSuspects(query, Math.min(Math.max(limit, 1), 200), Math.max(offset, 0), true);
     }
 
     @GetMapping("/api/review/multimode-quays")

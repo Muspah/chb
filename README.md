@@ -39,8 +39,9 @@ op, plak dan een Street View-link uit Google Maps in het veld eronder. Is het st
 halte)? Klik "Street View onmogelijk" (`streetview` = `none`); ook dat telt als afgehandeld. De werklijst "Street View te bevestigen" onder Review toont elke quay
 waarvoor dat nog moet.
 
-De werklijst "Locatie verdacht" toont quays waarvan de locatie verkeerd lijkt: de Street View-camera staat meer
-dan 30 m van de quay, het beeld kijkt van de quay weg, of de bronnen liggen meer dan 25 m uiteen. Het paneel van zo'n
+De werklijst "Locatie verdacht" toont quays waarvan de door een curator bevestigde Street View de locatie verdacht
+maakt: de camera staat meer dan 30 m van de quay, of het beeld kijkt van de quay weg. "Bronnen uiteen" toont quays
+zonder bevestigde Street View waarvan de bronlocaties meer dan 25 m uiteenliggen: een vraag, geen conclusie. Het paneel van zo'n
 quay toont de camera als gestippelde stip op de kaart; dat is een suggestie, verplaatsen doe je zelf met "Locatie
 verplaatsen". "Richten" vraagt de
 serverinstelling `chb.google-maps-key` (Maps Embed + JavaScript API, beperkt tot het domein).
