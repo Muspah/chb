@@ -1193,21 +1193,26 @@ function openStreetViewDialog(detail) {
   showDialog(`
     <h2>${escapeHtml(t("panel.streetViewHeading"))} · ${escapeHtml(detail.displayName)}</h2>
     <div id="streetview-box"><iframe class="streetview" src="${escapeHtml(embed)}" loading="lazy" title="${escapeHtml(t("panel.streetViewHeading"))}"></iframe></div>
-    <p><a href="${escapeHtml(open)}" target="_blank" rel="noopener">${escapeHtml(t("panel.streetViewOpen"))}</a></p>
+    <div class="streetview-tools">
+      <a href="${escapeHtml(open)}" target="_blank" rel="noopener">${escapeHtml(t("panel.streetViewOpen"))}</a>
+      ${state.me.curator ? `
+      ${detail.attributes?.streetview ? "" : `<button class="secondary" id="streetview-confirm">${escapeHtml(t("panel.streetViewConfirm"))}</button>`}
+      ${key ? `<button class="secondary" id="streetview-aim">${escapeHtml(t("panel.streetViewAim"))}</button>
+      <span id="streetview-aiming" hidden>
+        <span class="hint-text">${escapeHtml(t("panel.streetViewHint"))}</span>
+        <button id="streetview-save">${escapeHtml(t("panel.streetViewSave"))}</button>
+      </span>` : ""}
+      ${detail.attributes?.streetview === "none" ? `<span class="hint-text">${escapeHtml(t("panel.streetViewNoneSet"))}</span>` : `<button class="secondary" id="streetview-none">${escapeHtml(t("panel.streetViewNone"))}</button>`}
+      ${detail.attributes?.streetview ? `<button class="secondary" id="streetview-reset">${escapeHtml(t("panel.streetViewReset"))}</button>` : ""}` : ""}
+    </div>
     ${state.me.curator ? `
-    ${detail.attributes?.streetview === "none" ? `<p class="hint-text">${escapeHtml(t("panel.streetViewNoneSet"))}</p>` : `<button class="secondary" id="streetview-none">${escapeHtml(t("panel.streetViewNone"))}</button>`}
-    ${detail.attributes?.streetview ? "" : `<button class="secondary" id="streetview-confirm">${escapeHtml(t("panel.streetViewConfirm"))}</button>`}
-    ${key ? `<button class="secondary" id="streetview-aim">${escapeHtml(t("panel.streetViewAim"))}</button>
-    <span id="streetview-aiming" hidden>
-      <span class="hint-text">${escapeHtml(t("panel.streetViewHint"))}</span>
-      <button class="secondary" id="streetview-save">${escapeHtml(t("panel.streetViewSave"))}</button>
-    </span>` : ""}
     <form id="streetview-form">
       <p class="hint-text">${escapeHtml(t("panel.streetViewPasteHint"))}</p>
-      <input name="url" type="url" placeholder="https://www.google.com/maps/@50.84,4.35,3a,75y,90h,90t/...">
-      <button type="submit" class="secondary">${escapeHtml(t("panel.streetViewPasteSave"))}</button>
+      <div class="streetview-paste">
+        <input name="url" type="url" placeholder="https://www.google.com/maps/@50.84,4.35,3a,75y,90h,90t/...">
+        <button type="submit" class="secondary">${escapeHtml(t("panel.streetViewPasteSave"))}</button>
+      </div>
     </form>
-    ${detail.attributes?.streetview ? `<button class="secondary" id="streetview-reset">${escapeHtml(t("panel.streetViewReset"))}</button>` : ""}
     <p class="error-text" id="streetview-error"></p>` : ""}
     <div class="dialog-actions">
       <button type="button" class="secondary" id="streetview-close">${escapeHtml(t("common.close"))}</button>
@@ -1254,8 +1259,9 @@ function openStreetViewDialog(detail) {
     if (!value) { errorEl.textContent = t("panel.streetViewBadUrl"); return; }
     try {
       await apiFetch("/api/stops/" + detail.id + "/attributes/streetview", { method: "PUT", body: JSON.stringify({ value }) });
-      closeDialog();
+      // Open laten met het nieuwe beeld, zodat de curator ziet of het klopt.
       await selectStop(detail.id);
+      openStreetViewDialog(state.lastDetail);
     } catch (e) {
       showActionError(errorEl, e);
     }

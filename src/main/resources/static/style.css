@@ -637,7 +637,7 @@ button, input, select {
   box-shadow: 0 0 0 3px rgba(42, 120, 214, 0.18);
 }
 
-#panel-content button, .dialog-actions button {
+#panel-content button, #dialog-box button {
   padding: 0.5rem 0.95rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--brand-700);
@@ -650,21 +650,21 @@ button, input, select {
   transition: background 0.15s ease, box-shadow 0.15s ease, transform 0.05s ease;
 }
 
-#panel-content button:hover, .dialog-actions button:hover {
+#panel-content button:hover, #dialog-box button:hover {
   background: var(--brand-800);
 }
 
-#panel-content button:active, .dialog-actions button:active {
+#panel-content button:active, #dialog-box button:active {
   transform: translateY(1px);
 }
 
-#panel-content button.secondary, .dialog-actions button.secondary {
+#panel-content button.secondary, #dialog-box button.secondary {
   background: var(--surface-0);
   color: var(--brand-700);
   border-color: var(--surface-border);
 }
 
-#panel-content button.secondary:hover, .dialog-actions button.secondary:hover {
+#panel-content button.secondary:hover, #dialog-box button.secondary:hover {
   background: var(--surface-100);
 }
 
@@ -1215,6 +1215,39 @@ button, input, select {
   height: 65vh;
   border: 0;
   border-radius: var(--radius-lg);
+}
+
+.streetview-tools, #streetview-aiming, .streetview-paste {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.streetview-tools {
+  margin-top: 0.75rem;
+}
+
+.streetview-tools > a {
+  margin-right: auto;
+  font-size: 0.9rem;
+}
+
+#dialog-box .streetview-tools button, #dialog-box .streetview-paste button {
+  align-self: center;
+}
+
+#streetview-aiming[hidden] {
+  display: none;
+}
+
+#streetview-form p {
+  margin: 0.9rem 0 0.35rem;
+}
+
+.streetview-paste input {
+  flex: 1;
+  min-width: 0;
 }
 
 /* Street View-camera als suggestie voor de quaylocatie (niet versleepbaar). */
