@@ -1082,7 +1082,7 @@ function renderPanel(detail, history) {
     <section>
       <h3>${escapeHtml(t("panel.attributesHeading"))}</h3>
       <table id="attr-table"><tbody>
-        ${Object.entries(detail.attributes).map(([k, v]) => attributeRow(detail.id, k, v)).join("")}
+        ${Object.entries(detail.attributes).filter(([k]) => !/^name_[a-z]{2,3}$/.test(k)).map(([k, v]) => attributeRow(detail.id, k, v)).join("")}
       </tbody></table>
     </section>
     ${deleteSection}
@@ -1100,20 +1100,34 @@ function renderPanel(detail, history) {
 }
 
 // Alle talen uit chb.quay_names/stop_names, de default van het taalgebied en (curator) waarom die afwijkt.
-// Bewerken: attribuut name_<taal> hieronder (chb.set_attribute); de default volgt vanzelf.
+// Curator: per taal een veld voor attribuut name_<taal> (chb.set_attribute); leeg = de naam uit de bron.
+const NAME_LANGS = ["nl", "fr", "de", "en"];
+
 function renderNamesSection(detail) {
-  const langs = Object.entries(detail.names || {});
+  const names = detail.names || {};
+  const curated = Object.fromEntries(Object.entries(detail.attributes || {})
+    .filter(([k]) => /^name_[a-z]{2,3}$/.test(k)).map(([k, v]) => [k.slice(5), v]));
+  const langs = state.me.curator
+    ? [...new Set([...NAME_LANGS, ...Object.keys(names), ...Object.keys(curated)])]
+    : Object.keys(names);
   if (!langs.length && !detail.defaultName) return "";
+  const row = (lang) => state.me.curator ? `
+        <dt>${escapeHtml(lang)}</dt>
+        <dd><form class="inline-form name-form" data-lang="${escapeHtml(lang)}">
+          <input name="value" value="${escapeHtml(curated[lang] || "")}" placeholder="${escapeHtml(names[lang] || "")}">
+          <button type="submit" class="secondary">${escapeHtml(t("common.save"))}</button>
+        </form></dd>`
+    : `<dt>${escapeHtml(lang)}</dt><dd>${escapeHtml(names[lang])}</dd>`;
   return `
     <section>
       <h3>${escapeHtml(t("panel.namesHeading"))} ${helpLink("names")}</h3>
       <dl>
-        ${langs.map(([lang, name]) => `<dt>${escapeHtml(lang)}</dt><dd>${escapeHtml(name)}</dd>`).join("")}
+        ${langs.map(row).join("")}
         <dt>${escapeHtml(t("panel.defaultName"))}</dt>
         <dd>${escapeHtml(detail.defaultName || "-")}${detail.defaultLang ? ` <span class="hint-text">(${escapeHtml(detail.defaultLang)})</span>` : ""}</dd>
         ${state.me.curator && detail.nameReason ? `<dt>${escapeHtml(t("panel.nameReason"))}</dt><dd>${escapeHtml(detail.nameReason)}</dd>` : ""}
       </dl>
-      ${state.me.curator ? `<p class="hint-text">${escapeHtml(t("panel.namesEditHint"))}</p>` : ""}
+      ${state.me.curator ? `<p class="hint-text">${escapeHtml(t("panel.namesEditHint"))}</p><span class="error-text" id="name-error"></span>` : ""}
     </section>`;
 }
 
@@ -1192,7 +1206,7 @@ function attributeRow(stopId, key, value) {
 }
 
 function renderEditSections(detail) {
-  // Een wrapper is een afgeleide schil van zijn quay: naam en code zijn daar niet te wijzigen
+  // Een wrapper is een afgeleide schil van zijn quay: de code is daar niet te wijzigen
   // (de database weigert het met UC003 + een verwijzing naar de quay), dus niet eens aanbieden.
   const locked = detail.isWrapper ? " readonly" : "";
   // stop_type hoort bij de StopPlace en is verplicht; een quay heeft er zelf geen (die stuurt null = geen wijziging),
@@ -1205,9 +1219,7 @@ function renderEditSections(detail) {
     <section>
       <h3>${escapeHtml(t("panel.editHeading"))}</h3>
       <form class="inline-form" id="edit-form">
-        <label title="${escapeHtml(t("panel.internalNameHint"))}">${escapeHtml(t("panel.internalName"))} ${helpLink("names")}
-          <input name="name" value="${escapeHtml(detail.name)}" required${locked}>
-        </label>${typeField}
+${typeField}
         <label>${escapeHtml(t("panel.publicCode"))} ${helpLink("publicCode")}
           <input name="publicCode" value="${escapeHtml(detail.publicCode || "")}"${locked}>
         </label>
@@ -1378,6 +1390,30 @@ function wirePanelActions(detail) {
     }));
   });
 
+  // Leeg opslaan = curatornaam weg, de bronnaam geldt weer.
+  document.querySelectorAll(".name-form").forEach((form) => {
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const errorEl = document.getElementById("name-error");
+      errorEl.textContent = "";
+      const key = "name_" + form.dataset.lang;
+      const value = form.elements.value.value.trim();
+      try {
+        if (value) {
+          await apiFetch("/api/stops/" + detail.id + "/attributes/" + key, { method: "PUT", body: JSON.stringify({ value }) });
+        } else if (detail.attributes[key] != null) {
+          await apiFetch("/api/stops/" + detail.id + "/attributes/" + key, { method: "DELETE" });
+        } else {
+          return;
+        }
+        await refreshAfterEdit();
+        await selectStop(detail.id);
+      } catch (e) {
+        showActionError(errorEl, e);
+      }
+    });
+  });
+
   const editForm = document.getElementById("edit-form");
   if (editForm) {
     document.getElementById("pick-parent").addEventListener("click", () => {
@@ -1399,7 +1435,7 @@ function wirePanelActions(detail) {
         }
       }
       const body = {
-        name: editForm.elements.name.value,
+        name: detail.name, // stop.name is alleen nog een vangnet; namen per taal in het blok "Namen"
         stopType: editForm.elements.stopType ? editForm.elements.stopType.value || null : null,
         publicCode: editForm.elements.publicCode.value || null,
         parentId,

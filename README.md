@@ -14,7 +14,6 @@ Bijna elke wijziging gebeurt hier. Eén keer opslaan wijzigt alles samen (`chb.u
 
 | veld | StopPlace | quay |
 |---|---|---|
-| Interne naam | ja (niet bij een wrapper: wijzig de quay) | ja |
 | Type | ja | alleen in een wrapper; onder een echte StopPlace wijzig je het type op die StopPlace |
 | Publieke code | nee | ja |
 | Ouder-id / "kies ouder" | onder een general hangen of eraf halen | naar een andere StopPlace verplaatsen; leeg = loskoppelen in een nieuwe wrapper |
@@ -24,11 +23,17 @@ meteen de bijbehorende modus (`busStation` → `bus`, `tramStation` → `tram`, 
 quay met een andere modus blijft zoals hij is; past het type daar niet bij, dan weigert de database het
 (UC006): verplaats dan de quay.
 
-### 2. Attributen
+### 2. Namen per taal
 
-Losse sleutels en waarden onder het formulier. Gebruik ze voor vertaalde namen (`name_nl`, `name_fr`,
-`name_de`, ...) en andere vrije sleutels. Het blok "Namen" toont ze alleen. Type, naam, code en ouder
-horen in het formulier, niet hier.
+In het blok "Namen" staat per taal (nl, fr, de, en en elke taal die de bron levert) een veld: typ de naam
+en sla op (attribuut `name_<taal>`). Leeg opslaan haalt de curatornaam weg; dan geldt weer de naam uit de
+bron, die grijs in het veld staat. De standaard (taalgebied) volgt vanzelf. Een aparte interne naam
+is er niet meer om te bewerken.
+
+### Attributen
+
+Losse sleutels en waarden onder het formulier, voor vrije sleutels. Type, code en ouder horen in het
+formulier, namen per taal in het blok "Namen".
 
 ### 3. Meerdere haltes: de werkbalk
 
@@ -42,7 +47,7 @@ De werklijsten onder Review openen telkens de halte in het detailpaneel; daar we
 formulier.
 
 **Vuistregel:** eigenschappen van één halte → "Bewerken". Haltes samen in of uit een structuur →
-Groeperen of Samenvoegen. Attributen alleen voor namen en vrije sleutels.
+Groeperen of Samenvoegen. Namen per taal in het blok "Namen", attributen alleen voor vrije sleutels.
 
 ### Wat de import doet met je wijzigingen
 
