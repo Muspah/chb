@@ -1144,6 +1144,7 @@ function openStreetViewDialog(detail) {
     <div id="streetview-box"><iframe class="streetview" src="${escapeHtml(embed)}" loading="lazy" title="${escapeHtml(t("panel.streetViewHeading"))}"></iframe></div>
     <p><a href="${escapeHtml(open)}" target="_blank" rel="noopener">${escapeHtml(t("panel.streetViewOpen"))}</a></p>
     ${state.me.curator ? `
+    ${detail.attributes?.streetview ? "" : `<button class="secondary" id="streetview-confirm">${escapeHtml(t("panel.streetViewConfirm"))}</button>`}
     ${key ? `<button class="secondary" id="streetview-aim">${escapeHtml(t("panel.streetViewAim"))}</button>
     <span id="streetview-aiming" hidden>
       <span class="hint-text">${escapeHtml(t("panel.streetViewHint"))}</span>
@@ -1181,6 +1182,12 @@ function openStreetViewDialog(detail) {
       closeDialog();
       await selectStop(detail.id);
     }));
+  }));
+  // Het standaardbeeld is goed: toch opslaan, zodat de quay als bevestigd telt (rapport: quays zonder streetview).
+  document.getElementById("streetview-confirm")?.addEventListener("click", () => guarded(async () => {
+    await apiFetch("/api/stops/" + detail.id + "/attributes/streetview", { method: "PUT", body: JSON.stringify({ value: streetViewPov(detail).join(",") }) });
+    closeDialog();
+    await selectStop(detail.id);
   }));
   document.getElementById("streetview-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
