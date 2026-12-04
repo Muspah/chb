@@ -262,7 +262,7 @@ public class StopViewerRepository {
         SELECT s.id, s.name, s.stop_type, s.public_code, s.lat, s.lon, s.parent_id, s.is_synthetic, s.is_wrapper, s.disabled_at,
                ARRAY[g.id, s.id] AS path_ids, ARRAY[g.name, s.name] AS path_names,
                CASE WHEN s.is_wrapper THEN 'wrapper' ELSE s.kind END AS kind, s.transport_mode, s.other_transport_modes,
-               ARRAY[]::text[] AS source_stop_codes, ARRAY[]::text[] AS source_schemas
+               ARRAY[]::text[] AS source_stop_codes, ARRAY[]::text[] AS source_schemas, false AS in_wrapper
         FROM chb.stop s LEFT JOIN chb.stop g ON g.id = s.parent_id
         WHERE s.id = ?
         """;
@@ -273,7 +273,8 @@ public class StopViewerRepository {
         SELECT q.id, q.name, s.stop_type, q.public_code, q.lat, q.lon, q.stop_id AS parent_id, q.is_synthetic, false AS is_wrapper,
                q.disabled_at, NULL::text AS kind, q.transport_mode, q.other_transport_modes,
                CASE WHEN s.is_wrapper THEN ARRAY[g.id, q.id] ELSE ARRAY[g.id, s.id, q.id] END AS path_ids,
-               CASE WHEN s.is_wrapper THEN ARRAY[g.name, q.name] ELSE ARRAY[g.name, s.name, q.name] END AS path_names
+               CASE WHEN s.is_wrapper THEN ARRAY[g.name, q.name] ELSE ARRAY[g.name, s.name, q.name] END AS path_names,
+               s.is_wrapper AS in_wrapper
         FROM chb.quay q JOIN chb.stop s ON s.id = q.stop_id LEFT JOIN chb.stop g ON g.id = s.parent_id
         WHERE q.id = ?
         """;
@@ -358,6 +359,7 @@ public class StopViewerRepository {
         String publicCode = main.getString("public_code");
         boolean synthetic = main.getBoolean("is_synthetic");
         boolean wrapper = main.getBoolean("is_wrapper");
+        boolean inWrapper = main.getBoolean("in_wrapper");
         String path = path(main, lang);
         String kind = main.getString("kind");
         String transportMode = main.getString("transport_mode");
@@ -418,7 +420,7 @@ public class StopViewerRepository {
             synthetic, wrapper, quay, parentId, path, attributes, sources, children, reviewedAt, deletedAt, disabledAt,
             firstSeen, lastSeen, kind, transportMode, otherModes,
             n == null ? Map.of() : n.names(), n == null ? null : n.defaultName(), n == null ? null : n.defaultLang(),
-            n == null ? null : n.nameReason(), sourceStation, identifiers));
+            n == null ? null : n.nameReason(), sourceStation, identifiers, inWrapper));
     }
 
     /** "general > StopPlace [> quay]" met weergavenamen; path_ids/path_names zijn parallelle arrays (NULL = geen parent). */

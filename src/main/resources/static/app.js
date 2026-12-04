@@ -1195,8 +1195,9 @@ function renderEditSections(detail) {
   // Een wrapper is een afgeleide schil van zijn quay: naam en code zijn daar niet te wijzigen
   // (de database weigert het met UC003 + een verwijzing naar de quay), dus niet eens aanbieden.
   const locked = detail.isWrapper ? " readonly" : "";
-  // stop_type hoort bij de StopPlace en is verplicht; een quay heeft er zelf geen (die stuurt null = geen wijziging).
-  const typeField = detail.isSynthetic ? `
+  // stop_type hoort bij de StopPlace en is verplicht; een quay heeft er zelf geen (die stuurt null = geen wijziging),
+  // behalve in een wrapper: dan is het type dat van de wrapper, en zet het ook de modus van een quay zonder (ndov V215).
+  const typeField = (detail.isQuay ? detail.inWrapper : detail.isSynthetic) ? `
         <label>${escapeHtml(t("stopType.label"))} ${helpLink("stopType")}
           <select name="stopType">${stopTypeOptionsHtml(detail.stopType, false)}</select>
         </label>` : "";

@@ -40,6 +40,8 @@ public record StopDetail(
     /** Attribuut _source_station ({@code <schema>:<station>}): automatisch gegroepeerd uit het bronstation (ndov V143). */
     String sourceStation,
     /** chb.identifier_resolved (ndov V193, chb#31): externe ids van dit object, curated + afgeleid. */
-    List<StopIdentifier> identifiers
+    List<StopIdentifier> identifiers,
+    /** Quay in een wrapper: zijn type is dat van de wrapper en is via de quay te wijzigen (chb.update_stop). */
+    boolean inWrapper
 ) {
 }
