@@ -1125,31 +1125,81 @@ function streetViewPov(detail) {
 
 function renderStreetViewSection(detail) {
   if (!detail.isQuay || detail.lat == null) return "";
+  return `
+    <section>
+      <button class="secondary" id="streetview-btn">${escapeHtml(t("panel.streetViewHeading"))}</button>
+    </section>`;
+}
+
+// Groot in het dialoogvenster van de rapporten; curator richt of plakt hier.
+function openStreetViewDialog(detail) {
   const key = state.me.googleMapsKey;
   const [lat, lon, heading, pitch] = streetViewPov(detail);
   const embed = key
     ? `https://www.google.com/maps/embed/v1/streetview?key=${encodeURIComponent(key)}&location=${lat},${lon}&heading=${heading}&pitch=${pitch}`
     : `https://maps.google.com/maps?layer=c&cbll=${lat},${lon}&cbp=11,${heading},0,0,${-pitch}&output=svembed`;
   const open = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lon}&heading=${heading}&pitch=${pitch}`;
-  return `
-    <section>
-      <h3>${escapeHtml(t("panel.streetViewHeading"))}</h3>
-      <div id="streetview-box"><iframe class="streetview" src="${escapeHtml(embed)}" loading="lazy" title="${escapeHtml(t("panel.streetViewHeading"))}"></iframe></div>
-      <p><a href="${escapeHtml(open)}" target="_blank" rel="noopener">${escapeHtml(t("panel.streetViewOpen"))}</a></p>
-      ${state.me.curator ? `
-      ${key ? `<button class="secondary" id="streetview-aim">${escapeHtml(t("panel.streetViewAim"))}</button>
-      <span id="streetview-aiming" hidden>
-        <span class="hint-text">${escapeHtml(t("panel.streetViewHint"))}</span>
-        <button class="secondary" id="streetview-save">${escapeHtml(t("panel.streetViewSave"))}</button>
-      </span>` : ""}
-      <form id="streetview-form">
-        <p class="hint-text">${escapeHtml(t("panel.streetViewPasteHint"))}</p>
-        <input name="url" type="url" placeholder="https://www.google.com/maps/@50.84,4.35,3a,75y,90h,90t/...">
-        <button type="submit" class="secondary">${escapeHtml(t("panel.streetViewPasteSave"))}</button>
-      </form>
-      ${detail.attributes?.streetview ? `<button class="secondary" id="streetview-reset">${escapeHtml(t("panel.streetViewReset"))}</button>` : ""}
-      <p class="error-text" id="streetview-error"></p>` : ""}
-    </section>`;
+  showDialog(`
+    <h2>${escapeHtml(t("panel.streetViewHeading"))} · ${escapeHtml(detail.displayName)}</h2>
+    <div id="streetview-box"><iframe class="streetview" src="${escapeHtml(embed)}" loading="lazy" title="${escapeHtml(t("panel.streetViewHeading"))}"></iframe></div>
+    <p><a href="${escapeHtml(open)}" target="_blank" rel="noopener">${escapeHtml(t("panel.streetViewOpen"))}</a></p>
+    ${state.me.curator ? `
+    ${key ? `<button class="secondary" id="streetview-aim">${escapeHtml(t("panel.streetViewAim"))}</button>
+    <span id="streetview-aiming" hidden>
+      <span class="hint-text">${escapeHtml(t("panel.streetViewHint"))}</span>
+      <button class="secondary" id="streetview-save">${escapeHtml(t("panel.streetViewSave"))}</button>
+    </span>` : ""}
+    <form id="streetview-form">
+      <p class="hint-text">${escapeHtml(t("panel.streetViewPasteHint"))}</p>
+      <input name="url" type="url" placeholder="https://www.google.com/maps/@50.84,4.35,3a,75y,90h,90t/...">
+      <button type="submit" class="secondary">${escapeHtml(t("panel.streetViewPasteSave"))}</button>
+    </form>
+    ${detail.attributes?.streetview ? `<button class="secondary" id="streetview-reset">${escapeHtml(t("panel.streetViewReset"))}</button>` : ""}
+    <p class="error-text" id="streetview-error"></p>` : ""}
+    <div class="dialog-actions">
+      <button type="button" class="secondary" id="streetview-close">${escapeHtml(t("common.close"))}</button>
+    </div>
+  `);
+  document.getElementById("streetview-close").addEventListener("click", closeDialog);
+  document.getElementById("streetview-aim")?.addEventListener("click", (event) => guarded(async () => {
+    await loadGoogleMaps();
+    const [lat, lng, heading, pitch] = streetViewPov(detail);
+    const box = document.getElementById("streetview-box");
+    box.innerHTML = '<div class="streetview"></div>';
+    const pano = new google.maps.StreetViewPanorama(box.firstChild, {
+      position: { lat, lng }, pov: { heading, pitch }, addressControl: false, fullscreenControl: false,
+    });
+    event.target.hidden = true;
+    document.getElementById("streetview-aiming").hidden = false;
+    document.getElementById("streetview-save").addEventListener("click", () => guarded(async () => {
+      const pos = pano.getPosition();
+      const pov = pano.getPov();
+      if (!pos) return;
+      const round = (x, d) => Math.round(x * 10 ** d) / 10 ** d;
+      const value = [round(pos.lat(), 7), round(pos.lng(), 7), round(pov.heading, 1), round(pov.pitch, 1)].join(",");
+      await apiFetch("/api/stops/" + detail.id + "/attributes/streetview", { method: "PUT", body: JSON.stringify({ value }) });
+      closeDialog();
+      await selectStop(detail.id);
+    }));
+  }));
+  document.getElementById("streetview-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const errorEl = document.getElementById("streetview-error");
+    const value = parseStreetViewUrl(event.target.elements.url.value);
+    if (!value) { errorEl.textContent = t("panel.streetViewBadUrl"); return; }
+    try {
+      await apiFetch("/api/stops/" + detail.id + "/attributes/streetview", { method: "PUT", body: JSON.stringify({ value }) });
+      closeDialog();
+      await selectStop(detail.id);
+    } catch (e) {
+      showActionError(errorEl, e);
+    }
+  });
+  document.getElementById("streetview-reset")?.addEventListener("click", () => guarded(async () => {
+    await apiFetch("/api/stops/" + detail.id + "/attributes/streetview", { method: "DELETE" });
+    closeDialog();
+    await selectStop(detail.id);
+  }));
 }
 
 // Fallback voor als het dagquotum van "Richten" op is: een Street View-link uit Google Maps plakken.
@@ -1467,42 +1517,7 @@ function wirePanelActions(detail) {
     }));
   });
 
-  document.getElementById("streetview-aim")?.addEventListener("click", (event) => guarded(async () => {
-    await loadGoogleMaps();
-    const [lat, lng, heading, pitch] = streetViewPov(detail);
-    const box = document.getElementById("streetview-box");
-    box.innerHTML = '<div class="streetview"></div>';
-    const pano = new google.maps.StreetViewPanorama(box.firstChild, {
-      position: { lat, lng }, pov: { heading, pitch }, addressControl: false, fullscreenControl: false,
-    });
-    event.target.hidden = true;
-    document.getElementById("streetview-aiming").hidden = false;
-    document.getElementById("streetview-save").addEventListener("click", () => guarded(async () => {
-      const pos = pano.getPosition();
-      const pov = pano.getPov();
-      if (!pos) return;
-      const round = (x, d) => Math.round(x * 10 ** d) / 10 ** d;
-      const value = [round(pos.lat(), 7), round(pos.lng(), 7), round(pov.heading, 1), round(pov.pitch, 1)].join(",");
-      await apiFetch("/api/stops/" + detail.id + "/attributes/streetview", { method: "PUT", body: JSON.stringify({ value }) });
-      await selectStop(detail.id);
-    }));
-  }));
-  document.getElementById("streetview-form")?.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const errorEl = document.getElementById("streetview-error");
-    const value = parseStreetViewUrl(event.target.elements.url.value);
-    if (!value) { errorEl.textContent = t("panel.streetViewBadUrl"); return; }
-    try {
-      await apiFetch("/api/stops/" + detail.id + "/attributes/streetview", { method: "PUT", body: JSON.stringify({ value }) });
-      await selectStop(detail.id);
-    } catch (e) {
-      showActionError(errorEl, e);
-    }
-  });
-  document.getElementById("streetview-reset")?.addEventListener("click", () => guarded(async () => {
-    await apiFetch("/api/stops/" + detail.id + "/attributes/streetview", { method: "DELETE" });
-    await selectStop(detail.id);
-  }));
+  document.getElementById("streetview-btn")?.addEventListener("click", () => openStreetViewDialog(detail));
 
   // Leeg opslaan = curatornaam weg, de bronnaam geldt weer.
   document.querySelectorAll(".name-form").forEach((form) => {
