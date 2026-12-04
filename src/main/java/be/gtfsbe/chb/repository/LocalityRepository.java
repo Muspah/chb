@@ -165,6 +165,27 @@ public class LocalityRepository {
             + " ORDER BY 2, 1 LIMIT ? OFFSET ?) x ORDER BY path, id", this::issue, like, limit, offset);
     }
 
+    /** Hele werklijst (~1.400 rijen, ~1,5 s: de view rekent alles), meeste quays eerst; filteren doet de browser. */
+    public List<Locality.PrefixCandidate> findPrefixCandidates() {
+        return jdbc.query("""
+            SELECT w.operator, w.prefix, w.sub_code, w.sub_label, w.municipality_code,
+                   geocoding.place_label(w.municipality_code) AS municipality_label, w.quays, w.examples, w.quay_ids
+            FROM geocoding.locality_prefix_worklist w
+            ORDER BY w.quays DESC, w.operator, w.prefix
+            """, (rs, n) -> new Locality.PrefixCandidate(rs.getString("operator"), rs.getString("prefix"), rs.getString("sub_code"),
+                rs.getString("sub_label"), rs.getString("municipality_code"), rs.getString("municipality_label"), rs.getLong("quays"),
+                Arrays.asList((String[]) rs.getArray("examples").getArray()), Arrays.asList((Long[]) rs.getArray("quay_ids").getArray())));
+    }
+
+    public List<Locality.PrefixDecision> findPrefixDecisions() {
+        return jdbc.query("""
+            SELECT id, prefix, place_code, geocoding.place_label(place_code) AS place_label, decision, note, curated_by, curated_at
+            FROM geocoding.locality_prefix ORDER BY curated_at DESC, id DESC
+            """, (rs, n) -> new Locality.PrefixDecision(rs.getLong("id"), rs.getString("prefix"), rs.getString("place_code"),
+                rs.getString("place_label"), rs.getString("decision"), rs.getString("note"), rs.getString("curated_by"),
+                rs.getObject("curated_at", OffsetDateTime.class)));
+    }
+
     private Locality.Issue issue(ResultSet rs, int n) throws SQLException {
         return new Locality.Issue(rs.getLong("id"), rs.getString("path"), rs.getString("locality"), rs.getString("reason"), rs.getLong("total"));
     }

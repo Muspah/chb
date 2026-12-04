@@ -50,6 +50,22 @@ public record Locality(String code, String source, String label, String error, S
     public record MissingName(String code, List<String> langs, String statbelName, String parentName, long quayCount) {
     }
 
+    /**
+     * geocoding.locality_prefix_worklist (ndov V223): onherkend voorvoegsel per vervoerder en deelgemeente. Een beslissing
+     * geldt voor de deelgemeente ({@code subCode}) of de hele gemeente ({@code municipalityCode}).
+     */
+    public record PrefixCandidate(String operator, String prefix, String subCode, String subLabel, String municipalityCode,
+                                  String municipalityLabel, long quays, List<String> examples, List<Long> quayIds) {
+    }
+
+    /** geocoding.locality_prefix: een genomen beslissing (accept | reject). */
+    public record PrefixDecision(long id, String prefix, String placeCode, String placeLabel, String decision, String note,
+                                 String curatedBy, OffsetDateTime curatedAt) {
+    }
+
+    public record PrefixDecisionRequest(String prefix, String placeCode, String decision, String note) {
+    }
+
     /** Rij van een plaats-werklijst: een quay of (kind split) een StopPlace; {@code total} op elke rij hetzelfde. */
     public record Issue(long id, String path, String locality, String reason, long total) {
     }

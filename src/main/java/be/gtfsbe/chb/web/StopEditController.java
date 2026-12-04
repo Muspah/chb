@@ -3,6 +3,7 @@ package be.gtfsbe.chb.web;
 import be.gtfsbe.chb.dto.AddIdentifierRequest;
 import be.gtfsbe.chb.dto.AttributeUpsertRequest;
 import be.gtfsbe.chb.dto.CreateStopRequest;
+import be.gtfsbe.chb.dto.Locality;
 import be.gtfsbe.chb.dto.GroupStopsRequest;
 import be.gtfsbe.chb.dto.MergeRequest;
 import be.gtfsbe.chb.dto.PromoteWrapperRequest;
@@ -96,6 +97,17 @@ public class StopEditController {
     public ResponseEntity<Void> deletePlaceName(@AuthenticationPrincipal OidcUser user, @PathVariable String code,
                                                  @PathVariable String lang) {
         repository.deletePlaceName(CurrentUser.email(user), code, lang);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/api/locality-prefixes")
+    public Map<String, Long> setLocalityPrefix(@AuthenticationPrincipal OidcUser user, @RequestBody Locality.PrefixDecisionRequest r) {
+        return Map.of("id", repository.setLocalityPrefix(CurrentUser.email(user), r.prefix(), r.placeCode(), r.decision(), r.note()));
+    }
+
+    @DeleteMapping("/api/locality-prefixes/{id}")
+    public ResponseEntity<Void> deleteLocalityPrefix(@AuthenticationPrincipal OidcUser user, @PathVariable long id) {
+        repository.deleteLocalityPrefix(CurrentUser.email(user), id);
         return ResponseEntity.noContent().build();
     }
 

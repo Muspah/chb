@@ -1307,7 +1307,8 @@ function loadGoogleMaps() {
 // Plaats (ndov V220, #227): alles uit geocoding.quay_locality_effective, de viewer leidt zelf niets af en vult niets in.
 // Curator: locality_code (keuze uit de deelgemeenten binnen 2 km) en bare_name_<taal>; nooit de afgeleide _-sleutels.
 const LOCALITY_LANGS = ["nl", "fr", "de"];
-const REASON_CLASS = { place_match: "loc-ok", municipality_match: "", neighbour_match: "loc-warn", name_is_place: "loc-muted", no_match: "loc-bad" };
+const REASON_CLASS = { place_match: "loc-ok", municipality_match: "", neighbour_match: "loc-warn", name_is_place: "loc-muted", no_match: "loc-bad",
+  prefix_match: "loc-ok", no_prefix: "loc-muted" };
 const PENCIL_ICON = '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>';
 const RESET_ICON = '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>';
 
@@ -2344,6 +2345,7 @@ function wireReport() {
   document.getElementById("btn-location-suspects").addEventListener("click", openLocationSuspectsDialog);
   document.getElementById("btn-source-spread").addEventListener("click", openSourceSpreadDialog);
   document.getElementById("btn-locality-issues").addEventListener("click", () => guarded(openLocalityIssuesDialog));
+  document.getElementById("btn-locality-prefixes").addEventListener("click", () => guarded(openLocalityPrefixDialog));
   document.getElementById("btn-missing-place-names").addEventListener("click", () => guarded(openMissingPlaceNamesDialog));
   document.getElementById("btn-mode-mismatches").addEventListener("click", openModeMismatchesDialog);
   document.getElementById("btn-brussels-names").addEventListener("click", openBrusselsNamesDialog);
@@ -2960,6 +2962,146 @@ async function openMissingPlaceNamesDialog() {
     render();
   });
   render();
+}
+
+// Quays van een werklijstrij op de kaart: omcirkeld en in beeld (de stippen staan al op de kaart, state.stopsById).
+function showQuayMarks(ids) {
+  const points = ids.map((id) => state.stopsById.get(id)).filter((p) => p && p.lon != null);
+  if (!points.length) return;
+  const data = { type: "FeatureCollection", features: points.map((p) => ({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [p.lon, p.lat] } })) };
+  const source = state.map.getSource("quay-marks");
+  if (source) {
+    source.setData(data);
+  } else {
+    state.map.addSource("quay-marks", { type: "geojson", data });
+    state.map.addLayer({ id: "quay-marks", type: "circle", source: "quay-marks",
+      paint: { "circle-radius": 11, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": "#a84a1f", "circle-stroke-width": 2.5 } });
+  }
+  state.map.fitBounds(ringBounds(points.map((p) => [p.lon, p.lat])), { padding: 80, maxZoom: mapZoom(DETAIL_ZOOM) });
+}
+
+// Onherkende voorvoegsels (ndov V223, geocoding.locality_prefix_worklist). Accepteren: het voorvoegsel is een plaats
+// (weggelaten als prefix_match); verwerpen: het hoort bij de naam (no_prefix). Geldt voor de deelgemeente of de hele
+// gemeente. Het rapport laat een beslissing meteen vallen; de reden en kale naam van de quays volgen na de nachtelijke sync.
+const prefixView = { operator: "", search: "", decisions: false };
+async function openLocalityPrefixDialog() {
+  showDialog(`
+    <h2>${escapeHtml(t("toolbar.localityPrefixes"))}</h2>
+    <p class="hint-text">${escapeHtml(t("prefixes.hint"))}</p>
+    <div id="names-filters">
+      <select id="prefix-operator"><option value="">${escapeHtml(t("prefixes.allOperators"))}</option><option>De Lijn</option><option>TEC</option></select>
+      <button type="button" class="secondary" id="prefix-toggle"></button>
+      <span id="prefix-count" class="hint-text">${escapeHtml(t("common.loading"))}</span>
+    </div>
+    <input type="search" id="prefix-search" placeholder="${escapeHtml(t("report.filterPlaceholder"))}">
+    <ul id="names-list"></ul>
+    <button type="button" class="secondary" id="prefix-more" hidden>${escapeHtml(t("report.loadMore"))}</button>
+    <div class="dialog-actions">
+      <button type="button" class="secondary" id="prefix-close">${escapeHtml(t("common.close"))}</button>
+    </div>
+  `);
+  document.getElementById("prefix-close").addEventListener("click", closeDialog);
+  const operatorSelect = document.getElementById("prefix-operator");
+  const search = document.getElementById("prefix-search");
+  operatorSelect.value = prefixView.operator;
+  search.value = prefixView.search;
+  let rows = [];
+  let shown = 100;
+
+  async function load() {
+    document.getElementById("prefix-toggle").textContent = t(prefixView.decisions ? "prefixes.showOpen" : "prefixes.showDecisions");
+    operatorSelect.hidden = prefixView.decisions;
+    const url = prefixView.decisions ? "/api/review/locality-prefix-decisions" : "/api/review/locality-prefixes";
+    const fresh = await apiFetch(url);
+    if (!document.getElementById("prefix-count")) return;
+    rows = fresh;
+    render();
+  }
+
+  function render() {
+    const list = document.getElementById("names-list");
+    const f = prefixView.search.toLowerCase();
+    const match = (r) => !f || [r.prefix, r.subLabel, r.municipalityLabel, r.placeLabel, ...(r.examples || [])].join(" ").toLowerCase().includes(f);
+    const filtered = rows.filter((r) => match(r) && (prefixView.decisions || !prefixView.operator || r.operator === prefixView.operator));
+    document.getElementById("prefix-count").textContent = t("prefixes.count", { n: filtered.length });
+    list.innerHTML = filtered.length ? "" : `<li class="report-item">${escapeHtml(t("prefixes.none"))}</li>`;
+    for (const row of filtered.slice(0, shown)) list.appendChild(prefixView.decisions ? decisionItem(row) : candidateItem(row));
+    document.getElementById("prefix-more").hidden = filtered.length <= shown;
+  }
+
+  function candidateItem(row) {
+    const li = document.createElement("li");
+    li.className = "report-item prefix-row";
+    li.innerHTML = `<strong>${escapeHtml(row.prefix)}</strong> · ${escapeHtml(row.operator)} · ${localityHtml(row.subLabel)}
+        <span class="hint-text">· ${escapeHtml(t("prefixes.quays", { n: row.quays }))}</span>
+      <div class="report-item-sub">${escapeHtml(row.examples.join(" · "))}</div>
+      <form class="prefix-form">
+        <input name="prefix" value="${escapeHtml(row.prefix)}" title="${escapeHtml(t("prefixes.prefixEdit"))}">
+        <select name="place">
+          <option value="${escapeHtml(row.subCode)}">${escapeHtml(row.subLabel ?? row.subCode)}</option>
+          <option value="${escapeHtml(row.municipalityCode)}">${escapeHtml(t("prefixes.wholeMunicipality", { name: row.municipalityLabel ?? row.municipalityCode }))}</option>
+        </select>
+        <input name="note" placeholder="${escapeHtml(t("prefixes.note"))}">
+        <button type="button" data-decision="accept">${escapeHtml(t("prefixes.accept"))}</button>
+        <button type="button" class="secondary" data-decision="reject">${escapeHtml(t("prefixes.reject"))}</button>
+        <button type="button" class="secondary prefix-map">${escapeHtml(t("place.showOnMap"))}</button>
+      </form>
+      <span class="error-text"></span>`;
+    const form = li.querySelector("form");
+    const errorEl = li.querySelector(".error-text");
+    li.querySelector(".prefix-map").addEventListener("click", () => {
+      closeDialog();
+      showQuayMarks(row.quayIds);
+    });
+    form.querySelectorAll("[data-decision]").forEach((button) => button.addEventListener("click", async () => {
+      errorEl.textContent = "";
+      try {
+        await apiFetch("/api/locality-prefixes", { method: "POST", body: JSON.stringify({
+          prefix: form.elements.prefix.value, placeCode: form.elements.place.value,
+          decision: button.dataset.decision, note: form.elements.note.value }) });
+        // Meteen weg; daarna de view opnieuw (een beslissing kan ook rijen van de andere vervoerder afdekken).
+        rows.splice(rows.indexOf(row), 1);
+        render();
+        load().catch(showError);
+      } catch (e) {
+        showActionError(errorEl, e);
+      }
+    }));
+    return li;
+  }
+
+  function decisionItem(row) {
+    const li = document.createElement("li");
+    li.className = "report-item prefix-row";
+    li.innerHTML = `<strong>${escapeHtml(row.prefix)}</strong> · ${localityHtml(row.placeLabel)}
+        <span class="badge loc-reason ${row.decision === "accept" ? "loc-ok" : "loc-muted"}">${escapeHtml(t("prefixes.decision." + row.decision))}</span>
+      <div class="report-item-sub">${escapeHtml([row.note, t("place.curatedBy", { by: row.curatedBy, date: formatTimestamp(row.curatedAt) })].filter(Boolean).join(" · "))}</div>
+      <button type="button" class="secondary prefix-undo">${escapeHtml(t("prefixes.undo"))}</button>
+      <span class="error-text"></span>`;
+    li.querySelector(".prefix-undo").addEventListener("click", async () => {
+      const errorEl = li.querySelector(".error-text");
+      errorEl.textContent = "";
+      try {
+        await apiFetch("/api/locality-prefixes/" + row.id, { method: "DELETE" });
+        rows.splice(rows.indexOf(row), 1);
+        render();
+      } catch (e) {
+        showActionError(errorEl, e);
+      }
+    });
+    return li;
+  }
+
+  operatorSelect.addEventListener("change", () => { prefixView.operator = operatorSelect.value; shown = 100; render(); });
+  search.addEventListener("input", () => { prefixView.search = search.value.trim(); shown = 100; render(); });
+  document.getElementById("prefix-more").addEventListener("click", () => { shown += 100; render(); });
+  document.getElementById("prefix-toggle").addEventListener("click", () => guarded(async () => {
+    prefixView.decisions = !prefixView.decisions;
+    shown = 100;
+    document.getElementById("names-list").innerHTML = `<li class="report-item">${escapeHtml(t("common.loading"))}</li>`;
+    await load();
+  }));
+  await load();
 }
 
 // chb.multimode_quay (ndov V145): hoort leeg te zijn. Blijft staan bij een vervoerder zonder splitsing

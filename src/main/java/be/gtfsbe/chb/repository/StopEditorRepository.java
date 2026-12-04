@@ -97,6 +97,16 @@ public class StopEditorRepository {
         call(currentUser, "SELECT geocoding.delete_place_name(?, ?)", code, lang);
     }
 
+    /** Voorvoegselbeslissing (ndov V223); de functie weigert een onbekende plaats, andere beslissing, leeg voorvoegsel. */
+    public long setLocalityPrefix(String currentUser, String prefix, String placeCode, String decision, String note) {
+        return runner.runAs(currentUser, jdbc -> jdbc.queryForObject("SELECT geocoding.set_locality_prefix(?, ?, ?, ?)",
+            Long.class, prefix, placeCode, decision, note));
+    }
+
+    public void deleteLocalityPrefix(String currentUser, long id) {
+        call(currentUser, "SELECT geocoding.delete_locality_prefix(?)", id);
+    }
+
     /** "Nagekeken": de database zet zelf het tijdstip, de waarde die hier meegaat wordt genegeerd. */
     public void markReviewed(String currentUser, long id) {
         call(currentUser, "SELECT chb.set_attribute(?, 'reviewed_at', NULL)", id);

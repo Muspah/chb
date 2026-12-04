@@ -260,6 +260,16 @@ public class PublicStopController {
         return localities.findIssues(kind, query, Math.min(Math.max(limit, 1), 200), Math.max(offset, 0));
     }
 
+    @GetMapping("/api/review/locality-prefixes")
+    public List<Locality.PrefixCandidate> localityPrefixes() {
+        return localities.findPrefixCandidates();
+    }
+
+    @GetMapping("/api/review/locality-prefix-decisions")
+    public List<Locality.PrefixDecision> localityPrefixDecisions() {
+        return localities.findPrefixDecisions();
+    }
+
     @GetMapping("/api/review/feeds")
     public List<String> feeds() {
         return repository.findFeeds();
