@@ -16,8 +16,8 @@ import java.util.Optional;
 
 /**
  * Plaats en plaatsnamen (ndov V220/V221, #227), alleen lezen; alles uit de view en geocoding.place_label, de viewer
- * leidt zelf niets af. Leest via de chb_editor-pool: ndov geeft SELECT op geocoding alleen aan chb_editor, niet aan
- * chb_viewer. Schrijven gaat via {@link StopEditorRepository} (set_attribute / set_place_name).
+ * leidt zelf niets af. Leest via de chb_viewer-pool (leesrechten op geocoding: ndov V222). Schrijven gaat via
+ * {@link StopEditorRepository} (set_attribute / set_place_name), alleen chb_editor.
  */
 @Repository
 public class LocalityRepository {
@@ -41,8 +41,8 @@ public class LocalityRepository {
 
     private final JdbcTemplate jdbc;
 
-    public LocalityRepository(JdbcTemplate editorJdbcTemplate) {
-        this.jdbc = editorJdbcTemplate;
+    public LocalityRepository(JdbcTemplate viewerJdbcTemplate) {
+        this.jdbc = viewerJdbcTemplate;
     }
 
     /** Zelfde volgorde als StopViewerRepository.findDetail: eerst StopPlace, anders quay. */
