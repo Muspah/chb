@@ -24,7 +24,7 @@ const state = {
   showOnlyUnreviewed: false, // "Kaart: enkel nog te bekijken"-toggle
   showDisabled: false, // "Toon uitgeschakelde haltes"-toggle
   hideModeless: true, // "Verberg haltes zonder modus"-toggle (FLAG_MODELESS), standaard aan
-  reviewCounts: { modeMismatches: 0, duplicateQuays: 0, uicConflicts: 0, identifierConflicts: 0 }, // tellers op de rapportenknop
+  reviewCounts: { modeMismatches: 0, duplicateQuays: 0, uicConflicts: 0, identifierConflicts: 0, streetView: 0, locationSuspects: 0 }, // tellers op de rapportenknop
   identifierSchemes: null, // chb.identifier_scheme, eenmaal geladen (curator)
 };
 
@@ -2743,6 +2743,15 @@ function refreshReviewCounts() {
   refreshDuplicateQuays().catch(console.error);
   refreshUicConflicts().catch(console.error);
   refreshIdentifierConflicts().catch(console.error);
+  refreshTotal("streetView", "/api/review/streetview").catch(console.error);
+  refreshTotal("locationSuspects", "/api/review/location-suspects").catch(console.error);
+}
+
+// Informatieve teller (niet in het rode totaal op de rapportenknop): de total van een gepagineerde werklijst.
+async function refreshTotal(key, url) {
+  const rows = await apiFetch(url + "?limit=1");
+  state.reviewCounts[key] = rows.length ? rows[0].total : 0;
+  renderReviewCounts();
 }
 
 async function refreshIdentifierConflicts() {

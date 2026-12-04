@@ -812,6 +812,13 @@ button, input, select {
   text-align: center;
 }
 
+/* Informatief (werk te doen, geen fout): licht in plaats van rood. */
+.review-count.info {
+  background: #e3ebf6;
+  color: var(--brand-900);
+  font-weight: 600;
+}
+
 #toolbar-status {
   display: flex;
   align-items: center;
