@@ -37,10 +37,13 @@ De Lijn, NMBS/SNCB, TEC and other operators on one searchable map.</p>
     </div>
 
     <div id="auth-area">
-      <a id="export-link" class="toggle-pill" href="https://data.gtfs.be/belgium/netex/stops/spr-stopplaces.zip" data-i18n="app.exportDownload">Download NeTEx export</a>
-      <button type="button" id="btn-show-disabled" class="toggle-pill">
-        <span id="show-disabled-label">Show disabled stops</span>
-      </button>
+      <details id="view-menu" class="toolbar-menu">
+        <summary class="toggle-pill" data-i18n="toolbar.view">Display</summary>
+        <div class="toolbar-menu-items">
+          <button type="button" id="btn-show-disabled" class="tbtn"><span id="show-disabled-label" class="tbtn-label">Show disabled stops</span></button>
+          <button type="button" id="btn-hide-modeless" class="tbtn"><span id="hide-modeless-label" class="tbtn-label">Show stops without mode</span></button>
+        </div>
+      </details>
       <div id="lang-switch" role="group" data-i18n-aria-label="app.langSwitchAria" aria-label="Language">
         <button type="button" class="lang-btn" data-lang="en">EN</button>
         <button type="button" class="lang-btn" data-lang="nl">NL</button>
@@ -100,13 +103,13 @@ De Lijn, NMBS/SNCB, TEC and other operators on one searchable map.</p>
     </div>
 
     <div class="toolbar-group toolbar-group-end">
-      <details id="reports-menu">
+      <details id="reports-menu" class="toolbar-menu">
         <summary class="tbtn" aria-label="Reports" data-i18n-aria-label="toolbar.reports">
           <svg class="tbtn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>
           <span class="tbtn-label" data-i18n="toolbar.reports">Reports</span>
           <span class="review-count" data-count="total" hidden></span>
         </summary>
-        <div class="reports-menu-items">
+        <div class="toolbar-menu-items">
         <button id="btn-report" class="tbtn">
           <svg class="tbtn-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v2H9z"/><path d="M8 10h8M8 14h8M8 18h5"/></svg>
           <span class="tbtn-label" data-i18n="toolbar.report">Review report</span>

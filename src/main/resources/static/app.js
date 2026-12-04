@@ -23,6 +23,7 @@ const state = {
   group: { active: false, pickedIds: [] },
   showOnlyUnreviewed: false, // "Kaart: enkel nog te bekijken"-toggle
   showDisabled: false, // "Toon uitgeschakelde haltes"-toggle
+  hideModeless: true, // "Verberg haltes zonder modus"-toggle (FLAG_MODELESS), standaard aan
   reviewCounts: { modeMismatches: 0, duplicateQuays: 0, uicConflicts: 0, identifierConflicts: 0 }, // tellers op de rapportenknop
   identifierSchemes: null, // chb.identifier_scheme, eenmaal geladen (curator)
 };
@@ -229,7 +230,7 @@ function applyLangSwitchUi() {
 function refreshDynamicUiForLangChange() {
   applyLangSwitchUi();
   applyUnreviewedToggleUi();
-  applyDisabledToggleUi();
+  applyViewToggleUi();
   renderReviewCounts();
   if (state.group.active) updateGroupStatus();
   if (state.merge.active) renderMergeStatus();
@@ -333,35 +334,26 @@ function persistUnreviewedToggle(value) {
   } catch (e) { /* geen vangnet, verder onschadelijk */ }
 }
 
-// --- "Toon uitgeschakelde haltes"-toggle, zelfde persistentie-aanpak als hierboven ---
-// disabled_at wordt volledig server-side (import-repo) bijgehouden, incl. groepscascade (een
-// parent wordt pas disabled zodra al haar kinderen dat zijn) — deze frontend leest het enkel,
-// er wordt hier geen cascade-logica herbouwd.
-
-const DISABLED_TOGGLE_STORAGE_KEY = "chb-map-show-disabled";
-
-function initialDisabledToggle() {
+// --- Weergavetoggles (menu "Weergave"): ?param=1/0 in de URL gaat voor op localStorage, anders de standaard.
+function initialFlag(param, storageKey, fallback) {
   const url = new URL(location.href);
-  if (url.searchParams.has("showDisabled")) {
-    return url.searchParams.get("showDisabled") === "1";
-  }
+  if (url.searchParams.has(param)) return url.searchParams.get(param) === "1";
   try {
-    return localStorage.getItem(DISABLED_TOGGLE_STORAGE_KEY) === "1";
+    const stored = localStorage.getItem(storageKey);
+    return stored === null ? fallback : stored === "1";
   } catch (e) {
-    return false;
+    return fallback;
   }
 }
 
-function persistDisabledToggle(value) {
+// Enkel een afwijking van de standaard komt in de URL.
+function persistFlag(param, storageKey, value, fallback) {
   const url = new URL(location.href);
-  if (value) {
-    url.searchParams.set("showDisabled", "1");
-  } else {
-    url.searchParams.delete("showDisabled");
-  }
+  if (value !== fallback) url.searchParams.set(param, value ? "1" : "0");
+  else url.searchParams.delete(param);
   history.replaceState(null, "", url);
   try {
-    localStorage.setItem(DISABLED_TOGGLE_STORAGE_KEY, value ? "1" : "0");
+    localStorage.setItem(storageKey, value ? "1" : "0");
   } catch (e) { /* geen vangnet, verder onschadelijk */ }
 }
 
@@ -604,6 +596,7 @@ let loadStopsGeneration = 0;
 // Vlaggen per rij, zie StopViewerRepository.FLAG_*.
 const FLAG_DISABLED = 1;
 const FLAG_REVIEWED = 2;
+const FLAG_MODELESS = 4;
 
 async function loadStops({ quiet = false } = {}) {
   // Altijd de volledige set (~92K, compact) met vlaggen: de server cachet hem en de browser hervalideert
@@ -757,13 +750,13 @@ function whenStopsDrawn() {
   });
 }
 
-// "Enkel nog te bekijken" (curator; een gedeelde ?unreviewed=1-link doet niets voor anderen) en
-// "toon uitgeschakelde" als filter op de lagen. Voor een quay van een vlak zet de server de vlaggen
+// "Enkel nog te bekijken", "toon uitgeschakelde" en "verberg zonder modus" als filter op de lagen. Voor een quay van een vlak zet de server de vlaggen
 // van dat vlak mee, dus een nagekeken groep verdwijnt met haar quays.
 function applyMapFilter() {
   if (!state.map.getLayer("stop-dot")) return; // stijl nog niet geladen: loadStops past de filter toe
   const conditions = [];
   if (!state.showDisabled) conditions.push(["==", ["%", ["get", "f"], FLAG_DISABLED * 2], 0]);
+  if (state.hideModeless) conditions.push(["<", ["%", ["get", "f"], FLAG_MODELESS * 2], FLAG_MODELESS]);
   const todoOnly = state.showOnlyUnreviewed && state.me.curator;
   if (todoOnly) conditions.push(["<", ["%", ["get", "f"], FLAG_REVIEWED * 2], FLAG_REVIEWED]);
   state.map.setPaintProperty("stop-dot", "circle-radius", todoOnly ? TODO_DOT_RADIUS : DOT_RADIUS);
@@ -1989,7 +1982,7 @@ function wireReport() {
   // Dicht bij een klik op een rapport of ernaast, en met Escape.
   const menu = document.getElementById("reports-menu");
   document.addEventListener("click", (event) => {
-    if (!menu.contains(event.target) || event.target.closest(".reports-menu-items")) menu.open = false;
+    if (!menu.contains(event.target) || event.target.closest(".toolbar-menu-items")) menu.open = false;
   });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") menu.open = false;
@@ -2013,24 +2006,38 @@ function wireUnreviewedMapToggle() {
   });
 }
 
-// --- "Toon uitgeschakelde haltes"-toggle ------------------------------------
-// Beschikbaar voor iedereen (niet curator-only, in tegenstelling tot de doorlichtingstoggle
-// hierboven): disabled_at is geen curatiestatus maar een feitelijk, automatisch bijgehouden
-// gegeven over of een halte momenteel in de bronfeeds voorkomt.
+// --- Menu "Weergave" (bovenbalk, voor iedereen): uitgeschakelde haltes en haltes zonder modus ---
+// disabled_at houdt de import-repo bij (incl. groepscascade); de kaart leest het enkel.
 
-function applyDisabledToggleUi() {
-  const btn = document.getElementById("btn-show-disabled");
-  btn.classList.toggle("active", state.showDisabled);
+function applyViewToggleUi() {
   document.getElementById("show-disabled-label").textContent =
     t(state.showDisabled ? "toolbar.hideDisabled" : "toolbar.showDisabled");
+  document.getElementById("hide-modeless-label").textContent =
+    t(state.hideModeless ? "toolbar.showModeless" : "toolbar.hideModeless");
 }
 
-function wireShowDisabledToggle() {
-  document.getElementById("btn-show-disabled").addEventListener("click", async () => {
-    state.showDisabled = !state.showDisabled;
-    applyDisabledToggleUi();
-    persistDisabledToggle(state.showDisabled);
-    applyMapFilter();
+function wireViewMenu() {
+  const toggles = [
+    ["btn-show-disabled", "showDisabled", "showDisabled", "chb-map-show-disabled"],
+    ["btn-hide-modeless", "hideModeless", "hideModeless", "chb-map-hide-modeless"],
+  ];
+  for (const [btnId, key, param, storageKey] of toggles) {
+    const fallback = state[key]; // de standaard uit state
+    state[key] = initialFlag(param, storageKey, fallback);
+    document.getElementById(btnId).addEventListener("click", () => {
+      state[key] = !state[key];
+      applyViewToggleUi();
+      persistFlag(param, storageKey, state[key], fallback);
+      applyMapFilter();
+    });
+  }
+  // Blijft open bij een klik op een toggle (meerdere na elkaar), dicht ernaast en met Escape.
+  const menu = document.getElementById("view-menu");
+  document.addEventListener("click", (event) => {
+    if (!menu.contains(event.target)) menu.open = false;
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") menu.open = false;
   });
 }
 
@@ -2843,13 +2850,12 @@ async function init() {
   wireMergeMode();
   wireReport();
   wireUnreviewedMapToggle();
-  wireShowDisabledToggle();
+  wireViewMenu();
   state.showOnlyUnreviewed = initialUnreviewedToggle();
-  state.showDisabled = initialDisabledToggle();
   // Kaart laden ook als een van beide faalt: die heeft ze niet nodig (zonder /api/me = anoniem).
   await Promise.all([loadMe().then(loadIdentifierSchemes).catch(showError), loadStopPlaceTypes().catch(showError)]);
   applyUnreviewedToggleUi();
-  applyDisabledToggleUi();
+  applyViewToggleUi();
   await loadStops();
 }
 

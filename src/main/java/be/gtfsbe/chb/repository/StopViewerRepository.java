@@ -120,6 +120,12 @@ public class StopViewerRepository {
     private static final String MAP_FEATURES_BASE_SQL = """
         SELECT s.id, s.name, s.public_code, s.lat, s.lon, s.parent_id, s.is_synthetic, s.is_wrapper, s.disabled_at, s.transport_mode,
                EXISTS (SELECT 1 FROM chb.stop_attribute a WHERE a.stop_id = s.id AND a.key = ?) AS reviewed,
+               -- geen enkele quay met modus onder zich (StopPlaces zijn hooguit één niveau diep): FLAG_MODELESS
+               NOT EXISTS (
+                   SELECT 1 FROM (SELECT s.id AS sid UNION ALL SELECT c.id FROM chb.stop c WHERE c.parent_id = s.id) x
+                   JOIN chb.quay q ON q.stop_id = x.sid
+                   WHERE q.merged_into_id IS NULL AND q.transport_mode IS NOT NULL
+               ) AS modeless,
                CASE WHEN NOT s.is_wrapper THEN (
                    SELECT ST_AsText(ST_Transform(ST_Buffer(ST_Transform(ST_ConvexHull(ST_Collect(q.geom)), 3035), 8, 'quad_segs=2'), 4326), 5)
                    FROM (SELECT s.id AS sid UNION ALL SELECT c.id FROM chb.stop c WHERE c.parent_id = s.id) x
@@ -144,13 +150,16 @@ public class StopViewerRepository {
     // ook die van de StopPlace van het vlak: een nagekeken of uitgeschakelde groep verbergt haar quays mee.
     static final int FLAG_DISABLED = 1;
     static final int FLAG_REVIEWED = 2;
+    // Quay zonder modus, of StopPlace zonder enige quay met modus: meestal meuk die nog niet uitgeschakeld is
+    // (bv. een tijdelijke halte die niet meer gebruikt wordt). De kaart verbergt die standaard.
+    static final int FLAG_MODELESS = 4;
 
     /**
      * Alle kaartpunten als compacte rijen (geen GeoJSON: ~92K features, de sleutels per feature waren het
      * grootste deel van de payload). Kolommen, zie {@code decodeMapRow} in app.js:
      * {@code [id, lon, lat, name, publicCode, parentId, transportMode, disabledAt, kind, flags, extra?]}, met kind
      * {@code q} quay, {@code w} wrapper, {@code g} curated groep (synthetisch), {@code p} andere StopPlace, en
-     * flags {@link #FLAG_DISABLED}/{@link #FLAG_REVIEWED}. Ook uitgeschakelde en nagekeken haltes: filteren doet de kaart.
+     * flags {@link #FLAG_DISABLED}/{@link #FLAG_REVIEWED}/{@link #FLAG_MODELESS}. Ook uitgeschakelde en nagekeken haltes: filteren doet de kaart.
      * {@code extra} is bij een StopPlace een {@code ring} ({@code [[lon,lat],...]}): dan is het een vlak, en volgen
      * zijn quays als eigen rijen; bij zo'n quay is {@code extra} het id van dat vlak (ook als de quay onder een
      * monomodal ervan hangt), zodat de kaart bij een gedeeltelijke verversing weet welke quays bij een vlak horen.
@@ -194,7 +203,8 @@ public class StopViewerRepository {
             WHERE q.merged_into_id IS NULL AND q.lat IS NOT NULL AND q.lon IS NOT NULL
             """, (rs, n) -> {
                 OffsetDateTime disabledAt = rs.getObject("disabled_at", OffsetDateTime.class);
-                int flags = areaFlags.get(rs.getLong("root")) | (disabledAt != null ? FLAG_DISABLED : 0);
+                int flags = areaFlags.get(rs.getLong("root")) | (disabledAt != null ? FLAG_DISABLED : 0)
+                    | (rs.getString("transport_mode") == null ? FLAG_MODELESS : 0);
                 return new Object[] {
                     rs.getLong("id"), round6(rs.getDouble("lon")), round6(rs.getDouble("lat")),
                     names.display(rs.getLong("id"), lang, rs.getString("name")), rs.getString("public_code"),
@@ -224,7 +234,8 @@ public class StopViewerRepository {
         Long parent = rs.wasNull() ? null : parentId;
         String kind = rs.getBoolean("is_wrapper") ? "w" : rs.getBoolean("is_synthetic") ? "g" : "p";
         OffsetDateTime disabledAt = rs.getObject("disabled_at", OffsetDateTime.class);
-        int flags = (disabledAt != null ? FLAG_DISABLED : 0) | (rs.getBoolean("reviewed") ? FLAG_REVIEWED : 0);
+        int flags = (disabledAt != null ? FLAG_DISABLED : 0) | (rs.getBoolean("reviewed") ? FLAG_REVIEWED : 0)
+            | (rs.getBoolean("modeless") ? FLAG_MODELESS : 0);
         Object[] row = {rs.getLong("id"), round6(rs.getDouble("lon")), round6(rs.getDouble("lat")),
             names.display(rs.getLong("id"), lang, rs.getString("name")), rs.getString("public_code"), parent,
             rs.getString("transport_mode"), disabledAt, kind, flags};

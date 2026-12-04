@@ -256,7 +256,7 @@ button, input, select {
   display: inline;
 }
 
-#auth-area a, #auth-area button {
+#auth-area a, #auth-area button, #auth-area summary {
   color: white;
   background: rgba(255, 255, 255, 0.12);
   border: 1px solid rgba(255, 255, 255, 0.3);
@@ -269,7 +269,7 @@ button, input, select {
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 
-#auth-area a:hover, #auth-area button:hover {
+#auth-area a:hover, #auth-area button:hover, #auth-area summary:hover {
   background: rgba(255, 255, 255, 0.22);
   border-color: rgba(255, 255, 255, 0.5);
 }
@@ -754,23 +754,23 @@ button, input, select {
   margin-left: auto;
 }
 
-#reports-menu {
+.toolbar-menu {
   position: relative;
 }
 
-#reports-menu summary {
+.toolbar-menu summary {
   list-style: none;
 }
 
-#reports-menu summary::-webkit-details-marker {
+.toolbar-menu summary::-webkit-details-marker {
   display: none;
 }
 
-#reports-menu[open] summary {
+.toolbar-menu[open] summary {
   background: var(--surface-100);
 }
 
-.reports-menu-items {
+.toolbar-menu-items {
   position: absolute;
   right: 0;
   /* Geen calc(): YUI Compressor (build) haalt de spaties rond + weg en maakt hem ongeldig. */
@@ -785,18 +785,44 @@ button, input, select {
   box-shadow: 0 -4px 16px rgba(13, 36, 64, 0.12);
 }
 
-.reports-menu-items .tbtn {
+.toolbar-menu-items .tbtn {
   border-color: transparent;
   background: transparent;
   padding: 0.45rem 0.85rem;
 }
 
-.reports-menu-items .tbtn:hover {
+.toolbar-menu-items .tbtn:hover {
+  background: var(--surface-100);
+}
+
+/* Menu "Weergave" in de bovenbalk: klapt naar onder open, met menu- i.p.v. pil-opmaak. */
+#auth-area .toolbar-menu[open] summary {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+#view-menu .toolbar-menu-items {
+  top: 100%;
+  bottom: auto;
+  margin: 0.5rem 0 0;
+  z-index: 1002;
+  box-shadow: 0 4px 16px rgba(13, 36, 64, 0.12);
+}
+
+#auth-area .toolbar-menu-items .tbtn {
+  color: var(--brand-800);
+  background: transparent;
+  border-color: transparent;
+  border-radius: var(--radius-md);
+  font-size: 0.83rem;
+  font-weight: 600;
+}
+
+#auth-area .toolbar-menu-items .tbtn:hover {
   background: var(--surface-100);
 }
 
 /* Ook smal: in het menu is er plek voor de tekst. */
-.reports-menu-items .tbtn-label {
+.toolbar-menu-items .tbtn-label {
   display: inline;
 }
 

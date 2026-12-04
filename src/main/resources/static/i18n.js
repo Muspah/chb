@@ -86,7 +86,6 @@ const translations = {
   en: {
     "app.tagline": "",
     "app.langSwitchAria": "Language",
-    "app.exportDownload": "Download NeTEx export",
 
     "common.yes": "Yes",
     "common.no": "No",
@@ -122,6 +121,9 @@ const translations = {
     "toolbar.showAll": "Map: show all stops",
     "toolbar.showDisabled": "Show disabled stops",
     "toolbar.hideDisabled": "Hide disabled stops",
+    "toolbar.view": "Display",
+    "toolbar.showModeless": "Show stops without mode",
+    "toolbar.hideModeless": "Hide stops without mode",
 
     "stopType.none": "(grouping)",
     "stopType.emptyOption": "(no type — grouping node)",
@@ -369,7 +371,6 @@ const translations = {
   nl: {
     "app.tagline": "",
     "app.langSwitchAria": "Taal",
-    "app.exportDownload": "NeTEx-export downloaden",
 
     "common.yes": "Ja",
     "common.no": "Nee",
@@ -405,6 +406,9 @@ const translations = {
     "toolbar.showAll": "Kaart: alle haltes tonen",
     "toolbar.showDisabled": "Toon uitgeschakelde haltes",
     "toolbar.hideDisabled": "Verberg uitgeschakelde haltes",
+    "toolbar.view": "Weergave",
+    "toolbar.showModeless": "Toon haltes zonder modus",
+    "toolbar.hideModeless": "Verberg haltes zonder modus",
 
     "stopType.none": "(groepering)",
     "stopType.emptyOption": "(geen type — groeperingsknoop)",
@@ -652,7 +656,6 @@ const translations = {
   de: {
     "app.tagline": "",
     "app.langSwitchAria": "Sprache",
-    "app.exportDownload": "NeTEx-Export herunterladen",
 
     "common.yes": "Ja",
     "common.no": "Nein",
@@ -688,6 +691,9 @@ const translations = {
     "toolbar.showAll": "Karte: alle Haltestellen anzeigen",
     "toolbar.showDisabled": "Deaktivierte Haltestellen anzeigen",
     "toolbar.hideDisabled": "Deaktivierte Haltestellen ausblenden",
+    "toolbar.view": "Anzeige",
+    "toolbar.showModeless": "Haltestellen ohne Verkehrsmittel anzeigen",
+    "toolbar.hideModeless": "Haltestellen ohne Verkehrsmittel ausblenden",
 
     "stopType.none": "(Gruppierung)",
     "stopType.emptyOption": "(kein Typ — Gruppierungsknoten)",
@@ -935,7 +941,6 @@ const translations = {
   fr: {
     "app.tagline": "",
     "app.langSwitchAria": "Langue",
-    "app.exportDownload": "Télécharger l'export NeTEx",
 
     "common.yes": "Oui",
     "common.no": "Non",
@@ -971,6 +976,9 @@ const translations = {
     "toolbar.showAll": "Carte : afficher tous les arrêts",
     "toolbar.showDisabled": "Afficher les arrêts désactivés",
     "toolbar.hideDisabled": "Masquer les arrêts désactivés",
+    "toolbar.view": "Affichage",
+    "toolbar.showModeless": "Afficher les arrêts sans mode",
+    "toolbar.hideModeless": "Masquer les arrêts sans mode",
 
     "stopType.none": "(regroupement)",
     "stopType.emptyOption": "(aucun type — nœud de regroupement)",
