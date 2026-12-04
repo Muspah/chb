@@ -1,0 +1,171 @@
+package be.gtfsbe.chb.repository;
+
+import be.gtfsbe.chb.dto.Locality;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.OffsetDateTime;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * Plaats en plaatsnamen (ndov V220/V221, #227), alleen lezen; alles uit de view en geocoding.place_label, de viewer
+ * leidt zelf niets af. Leest via de chb_editor-pool: ndov geeft SELECT op geocoding alleen aan chb_editor, niet aan
+ * chb_viewer. Schrijven gaat via {@link StopEditorRepository} (set_attribute / set_place_name).
+ */
+@Repository
+public class LocalityRepository {
+
+    // && ST_Expand: bbox-voorfilter op de gist-index; de geography-cast alleen kan die niet gebruiken (1,8 s i.p.v. ~35 ms).
+    private static final String OPTIONS_SQL = """
+        SELECT t.code, geocoding.place_label(t.code) AS label
+        FROM chb.quay q JOIN geocoding.topographic_place t ON t.kind = 'sub_municipality'
+          AND t.geom && ST_Expand(q.geom, 0.04) AND ST_DWithin(t.geom::geography, q.geom::geography, 2000)
+        WHERE q.id = ? ORDER BY 2
+        """;
+    // = ANY(ARRAY(...)): een join op de view duwt quay_id niet door de GROUP BY heen (400 ms i.p.v. 3 ms).
+    private static final String QUAYS_SQL = """
+        SELECT quay_id, locality_code, locality FROM geocoding.quay_locality_effective
+        WHERE quay_id = ANY (ARRAY(SELECT id FROM chb.quay WHERE stop_id = ? AND merged_into_id IS NULL))
+        ORDER BY locality, quay_id
+        """;
+    private static final String QUAY_PATH = "concat_ws(' > ', CASE WHEN NOT s.is_wrapper AND s.name <> q.name THEN s.name END, q.name)";
+
+    public static final java.util.Set<String> ISSUE_KINDS = java.util.Set.of("no_match", "neighbour_match", "bracket", "problem", "split");
+
+    private final JdbcTemplate jdbc;
+
+    public LocalityRepository(JdbcTemplate editorJdbcTemplate) {
+        this.jdbc = editorJdbcTemplate;
+    }
+
+    /** Zelfde volgorde als StopViewerRepository.findDetail: eerst StopPlace, anders quay. */
+    public boolean isStopPlace(long id) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM chb.stop WHERE id = ?)", Boolean.class, id));
+    }
+
+    /** Een fout bij het lezen (rechten, ontbrekende view) komt als {@code readError} mee, niet als lege plaats. */
+    public Locality.Info find(long id, boolean quay, boolean withOptions) {
+        try {
+            if (!quay) {
+                return new Locality.Info(null, List.of(), jdbc.query(QUAYS_SQL, (rs, n) ->
+                    new Locality.QuayPlace(rs.getLong("quay_id"), rs.getString("locality_code"), rs.getString("locality")), id), null);
+            }
+            List<Locality> row = jdbc.query("SELECT * FROM geocoding.quay_locality_effective WHERE quay_id = ?",
+                (rs, n) -> locality(rs), id);
+            List<Locality.Option> options = withOptions
+                ? jdbc.query(OPTIONS_SQL, (rs, n) -> new Locality.Option(rs.getString("code"), rs.getString("label")), id)
+                : List.of();
+            return new Locality.Info(row.isEmpty() ? null : row.get(0), options, List.of(), null);
+        } catch (DataAccessException e) {
+            return new Locality.Info(null, List.of(), List.of(), e.getMostSpecificCause().getMessage());
+        }
+    }
+
+    private static Locality locality(ResultSet rs) throws SQLException {
+        Map<String, String> bare = new LinkedHashMap<>();
+        Map<String, String> bareSource = new LinkedHashMap<>();
+        for (String l : List.of("nl", "fr", "de")) {
+            if (rs.getString("bare_name_" + l) != null) {
+                bare.put(l, rs.getString("bare_name_" + l));
+                bareSource.put(l, rs.getString("bare_name_" + l + "_source"));
+            }
+        }
+        return new Locality(rs.getString("locality_code"), rs.getString("locality_source"), rs.getString("locality"),
+            rs.getString("locality_error"), rs.getString("reason"), bare, bareSource);
+    }
+
+    public Optional<Locality.Place> findPlace(String code) {
+        List<Locality.Place> places = jdbc.query("""
+            SELECT t.code, t.kind, geocoding.place_label(t.code) AS label, t.languages, t.statbel_name_nl, t.statbel_name_fr,
+                   t.parent_code, geocoding.place_label(t.parent_code) AS parent_label,
+                   ST_AsGeoJSON(ST_SimplifyPreserveTopology(t.geom, 0.0001), 6) AS geojson
+            FROM geocoding.topographic_place t WHERE t.code = ?
+            """, (rs, n) -> new Locality.Place(rs.getString("code"), rs.getString("kind"), rs.getString("label"),
+                Arrays.asList((String[]) rs.getArray("languages").getArray()), rs.getString("statbel_name_nl"),
+                rs.getString("statbel_name_fr"), rs.getString("parent_code"), rs.getString("parent_label"),
+                null, null, 0, rs.getString("geojson")), code);
+        if (places.isEmpty()) {
+            return Optional.empty();
+        }
+        Locality.Place p = places.get(0);
+        List<Locality.PlaceName> names = jdbc.query("""
+            SELECT lang, name, source, curated_by, curated_at, replaced_name, replaced_source
+            FROM geocoding.topographic_place_name WHERE code = ? ORDER BY lang
+            """, (rs, n) -> new Locality.PlaceName(rs.getString("lang"), rs.getString("name"), rs.getString("source"),
+                rs.getString("curated_by"), rs.getObject("curated_at", OffsetDateTime.class), rs.getString("replaced_name"),
+                rs.getString("replaced_source")), code);
+        // De plaats zoals de view hem toont (gecureerd boven afgeleid); één query voor voorbeeld en aantal (~140 ms).
+        long[] count = {0};
+        List<Locality.SampleQuay> sample = jdbc.query("""
+            SELECT q.id, q.name, count(*) OVER () AS total
+            FROM geocoding.quay_locality_effective e JOIN chb.quay q ON q.id = e.quay_id
+            WHERE e.locality_code = ? AND q.merged_into_id IS NULL ORDER BY q.name, q.id LIMIT 8
+            """, (rs, n) -> {
+                count[0] = rs.getLong("total");
+                return new Locality.SampleQuay(rs.getLong("id"), rs.getString("name"));
+            }, code);
+        return Optional.of(new Locality.Place(p.code(), p.kind(), p.label(), p.languages(), p.statbelNameNl(), p.statbelNameFr(),
+            p.parentCode(), p.parentLabel(), names, sample, count[0], p.geojson()));
+    }
+
+    public List<Locality.MissingName> findMissingNames() {
+        return jdbc.query("""
+            SELECT m.code, array_agg(m.lang ORDER BY m.lang) AS langs, min(m.statbel_name) AS statbel_name, min(m.parent_name) AS parent_name,
+                   coalesce(min(c.n), 0) AS quays
+            FROM geocoding.topographic_place_missing_name m
+            -- één scan i.p.v. een subquery per plaats: (key, value) heeft geen index (15 s i.p.v. 75 ms)
+            LEFT JOIN (SELECT value, count(*) AS n FROM chb.quay_attribute WHERE key = '_locality_code' GROUP BY value) c ON c.value = m.code
+            GROUP BY m.code ORDER BY min(m.parent_name), min(m.statbel_name)
+            """, (rs, n) -> new Locality.MissingName(rs.getString("code"), Arrays.asList((String[]) rs.getArray("langs").getArray()),
+                rs.getString("statbel_name"), rs.getString("parent_name"), rs.getLong("quays")));
+    }
+
+    /**
+     * Werklijsten uit de view. kind: no_match / neighbour_match (een taal met die reden), bracket (plaats zonder officiële
+     * naam), problem (no_place, no_name, locality_error), split (StopPlace met quays in verschillende deelgemeenten).
+     * Twee lagen: binnen filteren en tellen zonder de kolom locality (place_label per quay: 3-4 s over alle rijen),
+     * buiten place_label alleen voor de rijen van de pagina (~0,3 s). bracket filtert op de codes waarvan place_label
+     * met '[' begint: dezelfde tekst als locality, één keer per plaats berekend.
+     */
+    public List<Locality.Issue> findIssues(String kind, String query, int limit, int offset) {
+        String like = "%" + (query == null ? "" : query) + "%";
+        if (kind.equals("split")) {
+            return jdbc.query("""
+                SELECT id, path, (SELECT string_agg(coalesce(geocoding.place_label(c), c), ' | ') FROM unnest(codes) c) AS locality,
+                       NULL AS reason, total
+                FROM (SELECT s.id, s.name AS path, array_agg(DISTINCT e.locality_code ORDER BY e.locality_code) AS codes,
+                             count(*) OVER () AS total
+                      FROM chb.stop s JOIN chb.quay q ON q.stop_id = s.id AND q.merged_into_id IS NULL AND q.disabled_at IS NULL
+                      JOIN geocoding.quay_locality_effective e ON e.quay_id = q.id
+                      WHERE s.merged_into_id IS NULL AND s.disabled_at IS NULL AND s.name ILIKE ?
+                      GROUP BY s.id, s.name HAVING count(DISTINCT e.locality_code) > 1
+                      ORDER BY s.name, s.id LIMIT ? OFFSET ?) x
+                ORDER BY path, id
+                """, this::issue, like, limit, offset);
+        }
+        String filter = switch (kind) {
+            case "no_match" -> "e.reason LIKE '%=no_match%'";
+            case "neighbour_match" -> "e.reason LIKE '%=neighbour_match%'";
+            case "bracket" -> "e.locality_code IN (SELECT code FROM geocoding.topographic_place WHERE geocoding.place_label(code) LIKE '[%')";
+            case "problem" -> "(e.reason IN ('no_place', 'no_name') OR e.locality_error IS NOT NULL)";
+            default -> throw new IllegalArgumentException(kind); // de controller laat alleen ISSUE_KINDS door
+        };
+        return jdbc.query("SELECT id, path, coalesce(geocoding.place_label(code), error, code) AS locality, reason, total FROM ("
+            + "SELECT q.id, " + QUAY_PATH + " AS path, e.locality_code AS code, e.locality_error AS error, e.reason,"
+            + " count(*) OVER () AS total"
+            + " FROM geocoding.quay_locality_effective e JOIN chb.quay q ON q.id = e.quay_id JOIN chb.stop s ON s.id = q.stop_id"
+            + " WHERE q.merged_into_id IS NULL AND q.disabled_at IS NULL AND " + filter + " AND " + QUAY_PATH + " ILIKE ?"
+            + " ORDER BY 2, 1 LIMIT ? OFFSET ?) x ORDER BY path, id", this::issue, like, limit, offset);
+    }
+
+    private Locality.Issue issue(ResultSet rs, int n) throws SQLException {
+        return new Locality.Issue(rs.getLong("id"), rs.getString("path"), rs.getString("locality"), rs.getString("reason"), rs.getLong("total"));
+    }
+}

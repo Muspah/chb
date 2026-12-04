@@ -915,7 +915,10 @@ async function selectStop(id) {
   const historyPromise = state.me.authenticated
     ? apiFetch("/api/stops/" + id + "/history").catch(() => null)
     : Promise.resolve(null);
+  // Plaats apart (ndov V220): een leesfout komt als readError in het blok, een HTTP-fout ook, nooit stil "geen plaats".
+  const localityPromise = apiFetch("/api/stops/" + id + "/locality").catch((e) => ({ readError: e.message }));
   const detail = await apiFetch("/api/stops/" + id);
+  detail.localityInfo = await localityPromise;
   if (!wasVisible && detail.lat != null && detail.lon != null) {
     // Niet op de kaart (zie panTo) — pan rechtstreeks op de net opgehaalde coördinaten.
     state.map.easeTo({ center: [detail.lon, detail.lat], zoom: Math.max(state.map.getZoom(), mapZoom(DETAIL_ZOOM)) });
@@ -1101,7 +1104,7 @@ function renderPanel(detail, history) {
     ${childrenSection}
     ${collapsibleSection("attributes", t("panel.attributesHeading"), `
       <table id="attr-table"><tbody>
-        ${Object.entries(detail.attributes).filter(([k]) => !/^name_[a-z]{2,3}$|^_locality|^_bare_name_/.test(k)).map(([k, v]) => attributeRow(detail.id, k, v)).join("")}
+        ${Object.entries(detail.attributes).filter(([k]) => !/^name_[a-z]{2,3}$/.test(k)).map(([k, v]) => attributeRow(detail.id, k, v)).join("")}
       </tbody></table>
       ${state.me.curator ? `
       <h4>${escapeHtml(t("panel.attrAddHeading"))}</h4>
@@ -1305,6 +1308,7 @@ function loadGoogleMaps() {
 // Curator: locality_code (keuze uit de deelgemeenten binnen 2 km) en bare_name_<taal>; nooit de afgeleide _-sleutels.
 const LOCALITY_LANGS = ["nl", "fr", "de"];
 const REASON_CLASS = { place_match: "loc-ok", municipality_match: "", neighbour_match: "loc-warn", name_is_place: "loc-muted", no_match: "loc-bad" };
+const PENCIL_ICON = '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>';
 const RESET_ICON = '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>';
 
 // "[AFSNEE] (Gent)": tekst tussen haken is een deelgemeente zonder officiële naam, gedempt in plaats van als naam.
@@ -1315,17 +1319,30 @@ function localityHtml(label) {
     + (label.includes("[") ? ` <span class="hint-text">(${missing})</span>` : "");
 }
 
+function saveIconButton() {
+  return `<button type="submit" class="icon-button" title="${escapeHtml(t("common.save"))}" aria-label="${escapeHtml(t("common.save"))}">${svgIcon(SAVE_ICON, 16, 2)}</button>`;
+}
+
+// cls mag eigen attributen meedragen ('x" data-key="y'): alleen vaste tekst uit deze file, nooit invoer.
+function resetIconButton(label, cls) {
+  return `<button type="button" class="icon-button secondary ${cls}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">${svgIcon(RESET_ICON, 16, 2)}</button>`;
+}
+
 function curatedBadge(source) {
   return source === "curated" ? ` <span class="badge badge-curated">${escapeHtml(t("locality.curated"))}</span>` : "";
 }
 
 function renderLocalitySection(detail) {
-  return detail.isQuay ? renderQuayLocality(detail) : renderStopPlaceLocality(detail);
+  const info = detail.localityInfo;
+  if (info?.readError) {
+    return `<section class="locality"><p class="error-text">${escapeHtml(t("locality.readError", { error: info.readError }))}</p></section>`;
+  }
+  return detail.isQuay ? renderQuayLocality(detail, info) : renderStopPlaceLocality(detail, info);
 }
 
 // StopPlace: de plaats(en) van zijn quays; meer dan één deelgemeente expliciet als waarschuwing met de lijst.
-function renderStopPlaceLocality(detail) {
-  const places = detail.quayLocalities || [];
+function renderStopPlaceLocality(detail, info) {
+  const places = info.quays;
   const liveQuays = detail.children.filter((c) => c.isQuay && !c.disabledAt);
   if (!places.length && !liveQuays.length) return "";
   const groups = Map.groupBy(places, (p) => p.code);
@@ -1338,8 +1355,8 @@ function renderStopPlaceLocality(detail) {
   return `<section class="locality">${body}${without ? `<p class="hint-text">${escapeHtml(t("locality.quaysWithout", { n: without }))}</p>` : ""}</section>`;
 }
 
-function renderQuayLocality(detail) {
-  const loc = detail.locality;
+function renderQuayLocality(detail, info) {
+  const loc = info.quay;
   if (!loc) return `<section class="locality"><p class="hint-text">${escapeHtml(t("locality.none"))}</p></section>`;
   const curator = state.me.curator;
   // reason: "nl=place_match fr=neighbour_match", of voor de hele quay "no_name" / "no_place".
@@ -1347,10 +1364,10 @@ function renderQuayLocality(detail) {
   const reasons = Object.fromEntries(tokens.filter((x) => x.includes("=")).map((x) => x.split("=")));
   const warnings = [loc.error, ...tokens.filter((x) => !x.includes("=")).map((x) => t("locality.reason." + x))].filter(Boolean);
   const langs = LOCALITY_LANGS.filter((l) => detail.attributes["name_" + l] != null || reasons[l] || loc.bareNames[l] != null);
-  const options = [...detail.localityOptions];
+  const options = [...info.options];
   if (loc.code && !options.some((o) => o.code === loc.code)) options.unshift({ code: loc.code, label: loc.label ?? loc.code });
-  const resetButton = (key) => `<button type="button" class="icon-button secondary loc-reset" data-key="${key}" title="${escapeHtml(t("locality.reset"))}" aria-label="${escapeHtml(t("locality.reset"))}">${svgIcon(RESET_ICON, 16, 2)}</button>`;
-  const saveButton = `<button type="submit" class="icon-button" title="${escapeHtml(t("common.save"))}" aria-label="${escapeHtml(t("common.save"))}">${svgIcon(SAVE_ICON, 16, 2)}</button>`;
+  const resetButton = (key) => resetIconButton(t("locality.reset"), `loc-reset" data-key="${key}`);
+  const saveButton = saveIconButton();
 
   const nameRow = (l) => {
     const name = detail.attributes["name_" + l] || "";
@@ -1374,7 +1391,8 @@ function renderQuayLocality(detail) {
   return `
     <section class="locality">
       ${warnings.map((w) => `<p class="error-text">${escapeHtml(w)}</p>`).join("")}
-      <div class="loc-place">${loc.label != null ? localityHtml(loc.label) : `<span class="error-text">${escapeHtml(loc.code ?? "-")}</span>`}${curatedBadge(loc.source)}</div>
+      <div class="loc-place">${loc.label != null ? localityHtml(loc.label) : `<span class="error-text">${escapeHtml(loc.code ?? "-")}</span>`}${curatedBadge(loc.source)}
+        ${curator && loc.code && !loc.error ? `<button type="button" class="icon-button secondary" id="place-edit-btn" title="${escapeHtml(t("place.edit"))}" aria-label="${escapeHtml(t("place.edit"))}">${svgIcon(PENCIL_ICON, 14, 2)}</button>` : ""}</div>
       ${curator ? `
       <form class="inline-form name-form" id="locality-form">
         <select name="code">${options.map((o) => `<option value="${escapeHtml(o.code)}"${o.code === loc.code ? " selected" : ""}>${escapeHtml(o.label)}</option>`).join("")}</select>
@@ -1695,8 +1713,9 @@ function wirePanelActions(detail) {
       // Leeg = geen eigen kale naam: een gecureerde wissen, anders niets te doen.
       const value = form.elements.value.value.trim();
       if (value) return { method: "PUT", body: JSON.stringify({ value }) };
-      return detail.locality.bareNameSources[form.dataset.lang] === "curated" ? { method: "DELETE" } : null;
+      return detail.localityInfo.quay.bareNameSources[form.dataset.lang] === "curated" ? { method: "DELETE" } : null;
     })));
+  document.getElementById("place-edit-btn")?.addEventListener("click", () => openPlaceDialog(detail.localityInfo.quay.code));
   document.querySelectorAll(".loc-reset").forEach((button) => button.addEventListener("click", localityWrite(
     () => button.dataset.key, () => ({ method: "DELETE" }))));
 
@@ -2324,6 +2343,8 @@ function wireReport() {
   document.getElementById("btn-streetview").addEventListener("click", openStreetViewReportDialog);
   document.getElementById("btn-location-suspects").addEventListener("click", openLocationSuspectsDialog);
   document.getElementById("btn-source-spread").addEventListener("click", openSourceSpreadDialog);
+  document.getElementById("btn-locality-issues").addEventListener("click", () => guarded(openLocalityIssuesDialog));
+  document.getElementById("btn-missing-place-names").addEventListener("click", () => guarded(openMissingPlaceNamesDialog));
   document.getElementById("btn-mode-mismatches").addEventListener("click", openModeMismatchesDialog);
   document.getElementById("btn-brussels-names").addEventListener("click", openBrusselsNamesDialog);
   document.getElementById("btn-duplicate-quays").addEventListener("click", openDuplicateQuaysDialog);
@@ -2694,10 +2715,12 @@ async function openTecCitiesDialog() {
 }
 
 // Werklijst met filter en "meer laden": rijen uit url (?q=&limit=&offset=), elke rij met een total; klik opent de quay.
-async function openPagedReport({ title, hint, url, none, count, sub }) {
+// filters: optioneel [[waarde, label], ...], als &kind= meegestuurd.
+async function openPagedReport({ title, hint, url, none, count, sub, filters }) {
   showDialog(`
     <h2>${escapeHtml(title)}</h2>
     <p class="hint-text">${escapeHtml(hint)}</p>
+    ${filters ? `<select id="paged-kind">${filters.map(([v, label]) => `<option value="${v}">${escapeHtml(label)}</option>`).join("")}</select>` : ""}
     <p class="hint-text" id="paged-count">${escapeHtml(t("common.loading"))}</p>
     <input type="search" id="paged-search" placeholder="${escapeHtml(t("report.filterPlaceholder"))}">
     <ul id="paged-list"></ul>
@@ -2715,7 +2738,9 @@ async function openPagedReport({ title, hint, url, none, count, sub }) {
     if (reset) paging.offset = 0;
     document.getElementById("paged-more").hidden = true;
     const mine = ++generation;
-    const rows = await apiFetch(url + "?q=" + encodeURIComponent(paging.query) + "&limit=" + paging.limit + "&offset=" + paging.offset);
+    const kind = document.getElementById("paged-kind")?.value;
+    const rows = await apiFetch(url + "?q=" + encodeURIComponent(paging.query) + "&limit=" + paging.limit + "&offset=" + paging.offset
+      + (kind ? "&kind=" + kind : ""));
     const list = document.getElementById("paged-list");
     if (mine !== generation || !list) return;
     if (reset) {
@@ -2743,6 +2768,7 @@ async function openPagedReport({ title, hint, url, none, count, sub }) {
     debounceHandle = setTimeout(() => loadPage(true), 250);
   });
   document.getElementById("paged-more").addEventListener("click", () => loadPage(false));
+  document.getElementById("paged-kind")?.addEventListener("change", () => guarded(() => loadPage(true)));
   await loadPage(true);
 }
 
@@ -2771,6 +2797,168 @@ function openSourceSpreadDialog() {
     none: t("locationSuspects.none"), count: (n) => t("locationSuspects.count", { n }),
     sub: (row) => t("locationSuspects.reason.sources", { m: row.meters }),
   });
+}
+
+// Plaats-werklijsten (ndov V220, #227), alles uit geocoding.quay_locality_effective.
+const LOCALITY_ISSUE_KINDS = ["no_match", "neighbour_match", "bracket", "problem", "split"];
+function openLocalityIssuesDialog() {
+  return openPagedReport({
+    title: t("toolbar.localityIssues"), hint: t("localityIssues.hint"), url: "/api/review/locality-issues",
+    filters: LOCALITY_ISSUE_KINDS.map((k) => [k, t("localityIssues.kind." + k)]),
+    none: t("localityIssues.none"), count: (n) => t("localityIssues.count", { n }),
+    sub: (row) => [row.locality, row.reason].filter(Boolean).join(" · "),
+  });
+}
+
+// Polygoon van een plaats op de kaart (gestippeld); de quays erin zijn de stippen die er al staan.
+function showPlaceOutline(place) {
+  const data = { type: "Feature", geometry: JSON.parse(place.geojson), properties: {} };
+  const source = state.map.getSource("place-outline");
+  if (source) {
+    source.setData(data);
+  } else {
+    state.map.addSource("place-outline", { type: "geojson", data });
+    state.map.addLayer({ id: "place-outline", type: "line", source: "place-outline",
+      paint: { "line-color": "#a84a1f", "line-width": 2, "line-dasharray": [2, 1.5] } });
+  }
+  const points = data.geometry.coordinates.flat(2);
+  state.map.fitBounds(ringBounds(points), { padding: 60 });
+}
+
+// Plaatsnamen cureren (ndov V221): alleen via geocoding.set_place_name / delete_place_name (PUT/DELETE
+// /api/places/{code}/names/{lang}); weigert de database, dan staat haar melding in het venster.
+// onBack: terug naar de werklijst waaruit het venster kwam. Na opslaan herlaadt het venster (place_label is live).
+async function openPlaceDialog(code, onBack = null) {
+  const place = await apiFetch("/api/review/places/" + encodeURIComponent(code));
+  const byLang = Object.fromEntries(place.names.map((n) => [n.lang, n]));
+  const langs = [...new Set([...place.languages, ...place.names.map((n) => n.lang)])];
+  const statbel = [...new Set([place.statbelNameNl, place.statbelNameFr])].join(" / ");
+  const row = (l) => {
+    const n = byLang[l];
+    const meta = n ? [t("place.source", { source: n.source }),
+      n.curatedBy ? t("place.curatedBy", { by: n.curatedBy, date: formatTimestamp(n.curatedAt) }) : null,
+      n.replacedName ? t("place.replaced", { name: n.replacedName, source: n.replacedSource }) : null].filter(Boolean).join(" · ") : null;
+    return `<dt>${l}</dt><dd>
+      <form class="inline-form name-form place-name-form" data-lang="${l}">
+        <input name="value" value="${escapeHtml(n?.name ?? "")}">${saveIconButton()}
+        ${n?.source === "curated" ? resetIconButton(n.replacedName ? t("place.resetToOriginal") : t("place.delete"), "place-name-reset") : ""}
+      </form>
+      ${meta ? `<div class="hint-text">${escapeHtml(meta)}</div>` : `<div class="error-text">${escapeHtml(t("place.missing"))}</div>`}
+      ${place.languages.includes(l) ? "" : `<div class="hint-text">${escapeHtml(t("place.extraLang"))}</div>`}</dd>`;
+  };
+  showDialog(`
+    <h2>${localityHtml(place.label)}</h2>
+    <p class="hint-text">${escapeHtml(t("place.meta", { code: place.code, statbel, parent: place.parentLabel ?? "-" }))}</p>
+    <dl class="place-names">${langs.map(row).join("")}</dl>
+    <p class="error-text" id="place-error"></p>
+    <h3>${escapeHtml(t("place.quays", { n: place.quayCount }))}</h3>
+    <ul id="names-list">${place.sampleQuays.map((q) => `<li class="report-item" data-id="${q.id}">${escapeHtml(q.name)}</li>`).join("")}</ul>
+    <div class="dialog-actions">
+      ${onBack ? `<button type="button" class="secondary" id="place-back">${escapeHtml(t("place.back"))}</button>` : ""}
+      <button type="button" class="secondary" id="place-map">${escapeHtml(t("place.showOnMap"))}</button>
+      <button type="button" class="secondary" id="place-close">${escapeHtml(t("common.close"))}</button>
+    </div>
+  `);
+  document.getElementById("place-close").addEventListener("click", closeDialog);
+  document.getElementById("place-back")?.addEventListener("click", () => guarded(onBack));
+  document.getElementById("place-map").addEventListener("click", () => {
+    closeDialog();
+    showPlaceOutline(place);
+  });
+  document.querySelectorAll("#names-list .report-item").forEach((li) => li.addEventListener("click", () => {
+    closeDialog();
+    showPlaceOutline(place);
+    selectStop(Number(li.dataset.id));
+  }));
+  const write = async (lang, init) => {
+    const errorEl = document.getElementById("place-error");
+    errorEl.textContent = "";
+    try {
+      await apiFetch("/api/places/" + encodeURIComponent(code) + "/names/" + lang, init);
+      await openPlaceDialog(code, onBack);
+      if (state.lastDetail?.localityInfo?.quay?.code === code) await selectStop(state.lastDetail.id);
+    } catch (e) {
+      showActionError(errorEl, e);
+    }
+  };
+  // Lege naam bewust doorsturen: de database weigert die met een melding, de viewer vult niets in.
+  document.querySelectorAll(".place-name-form").forEach((form) => {
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      write(form.dataset.lang, { method: "PUT", body: JSON.stringify({ value: form.elements.value.value }) });
+    });
+    form.querySelector(".place-name-reset")?.addEventListener("click", () => write(form.dataset.lang, { method: "DELETE" }));
+  });
+}
+
+// geocoding.topographic_place_missing_name: deelgemeenten zonder officiële naam (176 op 2026-12-04); invullen per taal.
+let missingNamesFilter = "";
+async function openMissingPlaceNamesDialog() {
+  showDialog(`
+    <h2>${escapeHtml(t("toolbar.missingPlaceNames"))}</h2>
+    <p class="hint-text">${escapeHtml(t("missingPlaceNames.hint"))}</p>
+    <p class="hint-text" id="missing-count">${escapeHtml(t("common.loading"))}</p>
+    <input type="search" id="missing-search" placeholder="${escapeHtml(t("report.filterPlaceholder"))}" value="${escapeHtml(missingNamesFilter)}">
+    <ul id="names-list"></ul>
+    <div class="dialog-actions">
+      <button type="button" class="secondary" id="missing-close">${escapeHtml(t("common.close"))}</button>
+    </div>
+  `);
+  document.getElementById("missing-close").addEventListener("click", closeDialog);
+  const rows = await apiFetch("/api/review/places-missing-name");
+  const list = document.getElementById("names-list");
+  if (!list) return;
+
+  function render() {
+    const f = missingNamesFilter.toLowerCase();
+    const shown = rows.filter((r) => !f || [r.code, r.statbelName, r.parentName].join(" ").toLowerCase().includes(f));
+    document.getElementById("missing-count").textContent = t("missingPlaceNames.count", { n: shown.length, total: rows.length });
+    list.innerHTML = shown.length ? "" : `<li class="report-item">${escapeHtml(t("missingPlaceNames.none"))}</li>`;
+    for (const row of shown) {
+      const li = document.createElement("li");
+      li.className = "report-item missing-place";
+      li.innerHTML = `<strong>${escapeHtml(row.statbelName)}</strong> (${escapeHtml(row.parentName)}) <span class="hint-text">${escapeHtml(row.code)}
+          · ${escapeHtml(t("place.quays", { n: row.quayCount }))}</span>
+        <form class="missing-place-form">
+          ${row.langs.map((l) => `<label>${l} <input name="${l}" placeholder="${escapeHtml(t("missingPlaceNames.placeholder"))}"></label>`).join("")}
+          ${saveIconButton()}
+          <button type="button" class="secondary missing-open">${escapeHtml(t("missingPlaceNames.open"))}</button>
+          <button type="button" class="secondary missing-map">${escapeHtml(t("place.showOnMap"))}</button>
+        </form>
+        <span class="error-text"></span>`;
+      const errorEl = li.querySelector(".error-text");
+      li.querySelector(".missing-open").addEventListener("click", () => guarded(() => openPlaceDialog(row.code, openMissingPlaceNamesDialog)));
+      li.querySelector(".missing-map").addEventListener("click", () => guarded(async () => {
+        const place = await apiFetch("/api/review/places/" + encodeURIComponent(row.code));
+        closeDialog();
+        showPlaceOutline(place);
+      }));
+      li.querySelector("form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        errorEl.textContent = "";
+        try {
+          // Alleen ingevulde talen; een lege laat de rij staan voor die taal.
+          for (const l of [...row.langs]) {
+            const value = event.target.elements[l].value.trim();
+            if (!value) continue;
+            await apiFetch("/api/places/" + encodeURIComponent(row.code) + "/names/" + l, { method: "PUT", body: JSON.stringify({ value }) });
+            row.langs.splice(row.langs.indexOf(l), 1);
+          }
+          if (!row.langs.length) rows.splice(rows.indexOf(row), 1);
+          render();
+        } catch (e) {
+          showActionError(errorEl, e);
+        }
+      });
+      list.appendChild(li);
+    }
+  }
+
+  document.getElementById("missing-search").addEventListener("input", (event) => {
+    missingNamesFilter = event.target.value.trim();
+    render();
+  });
+  render();
 }
 
 // chb.multimode_quay (ndov V145): hoort leeg te zijn. Blijft staan bij een vervoerder zonder splitsing

@@ -7,6 +7,7 @@ import be.gtfsbe.chb.dto.DuplicateQuay;
 import be.gtfsbe.chb.dto.IdentifierConflict;
 import be.gtfsbe.chb.dto.IdentifierScheme;
 import be.gtfsbe.chb.dto.IdentifierWorklistItem;
+import be.gtfsbe.chb.dto.Locality;
 import be.gtfsbe.chb.dto.RailUicWorklistItem;
 import be.gtfsbe.chb.dto.UicConflict;
 import be.gtfsbe.chb.dto.ModeMismatch;
@@ -22,9 +23,13 @@ import be.gtfsbe.chb.dto.StopPlaceTypeOption;
 import be.gtfsbe.chb.dto.StopSearchResult;
 import be.gtfsbe.chb.dto.TecCityIssue;
 import be.gtfsbe.chb.dto.UnreviewedStop;
+import be.gtfsbe.chb.config.SecurityConfig;
+import be.gtfsbe.chb.repository.LocalityRepository;
 import be.gtfsbe.chb.repository.StopMapCache;
 import be.gtfsbe.chb.repository.StopViewerRepository;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -50,8 +55,10 @@ public class PublicStopController {
 
     private final StopViewerRepository repository;
     private final StopMapCache mapCache;
+    private final LocalityRepository localities;
 
-    public PublicStopController(StopViewerRepository repository, StopMapCache mapCache) {
+    public PublicStopController(StopViewerRepository repository, StopMapCache mapCache, LocalityRepository localities) {
+        this.localities = localities;
         this.repository = repository;
         this.mapCache = mapCache;
     }
@@ -99,6 +106,18 @@ public class PublicStopController {
     @GetMapping("/api/stop-place-types")
     public List<StopPlaceTypeOption> stopPlaceTypes() {
         return repository.findStopPlaceTypes();
+    }
+
+    /** Plaats (ndov V220): apart van /api/stops/{id}, zodat een leesfout het paneel niet breekt maar erin getoond wordt. */
+    @GetMapping("/api/stops/{id}/locality")
+    public Locality.Info locality(@PathVariable long id, Authentication auth) {
+        if (!repository.exists(id)) {
+            throw new StopNotFoundException(id);
+        }
+        // De keuzelijst voor locality_code alleen voor curatoren: bezoekers kunnen er niets mee.
+        boolean curator = auth != null && auth.getAuthorities().stream()
+            .anyMatch(a -> SecurityConfig.CURATOR_AUTHORITY.equals(a.getAuthority()));
+        return localities.find(id, !localities.isStopPlace(id), curator);
     }
 
     @GetMapping("/api/stops/{id}/history")
@@ -218,6 +237,27 @@ public class PublicStopController {
     @GetMapping("/api/review/identifier-conflicts")
     public List<IdentifierConflict> identifierConflicts() {
         return repository.findIdentifierConflicts();
+    }
+
+    @GetMapping("/api/review/places/{code}")
+    public ResponseEntity<Locality.Place> place(@PathVariable String code) {
+        return localities.findPlace(code).map(ResponseEntity::ok).orElse(ResponseEntity.status(HttpStatus.NOT_FOUND).build());
+    }
+
+    @GetMapping("/api/review/places-missing-name")
+    public List<Locality.MissingName> placesMissingName() {
+        return localities.findMissingNames();
+    }
+
+    @GetMapping("/api/review/locality-issues")
+    public List<Locality.Issue> localityIssues(@RequestParam(name = "kind") String kind,
+                                               @RequestParam(name = "q", defaultValue = "") String query,
+                                               @RequestParam(name = "limit", defaultValue = "50") int limit,
+                                               @RequestParam(name = "offset", defaultValue = "0") int offset) {
+        if (!LocalityRepository.ISSUE_KINDS.contains(kind)) {
+            throw new InvalidRequestException("Onbekende werklijst: " + kind);
+        }
+        return localities.findIssues(kind, query, Math.min(Math.max(limit, 1), 200), Math.max(offset, 0));
     }
 
     @GetMapping("/api/review/feeds")

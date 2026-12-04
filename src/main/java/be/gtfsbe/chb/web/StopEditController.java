@@ -85,6 +85,20 @@ public class StopEditController {
         return ResponseEntity.noContent().build();
     }
 
+    @PutMapping("/api/places/{code}/names/{lang}")
+    public ResponseEntity<Void> putPlaceName(@AuthenticationPrincipal OidcUser user, @PathVariable String code,
+                                              @PathVariable String lang, @RequestBody AttributeUpsertRequest request) {
+        repository.setPlaceName(CurrentUser.email(user), code, lang, request.value());
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/api/places/{code}/names/{lang}")
+    public ResponseEntity<Void> deletePlaceName(@AuthenticationPrincipal OidcUser user, @PathVariable String code,
+                                                 @PathVariable String lang) {
+        repository.deletePlaceName(CurrentUser.email(user), code, lang);
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/api/stops/{sourceId}/merge")
     public ResponseEntity<Void> merge(@AuthenticationPrincipal OidcUser user, @PathVariable long sourceId,
                                        @RequestBody MergeRequest request) {

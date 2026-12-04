@@ -87,6 +87,16 @@ public class StopEditorRepository {
         call(currentUser, "SELECT chb.delete_attribute(?, ?)", stopId, key);
     }
 
+    /** Plaatsnamen (ndov V221): de functies weigeren een onbekende code, een andere taal, een lege naam (UC002/UC008). */
+    public void setPlaceName(String currentUser, String code, String lang, String name) {
+        call(currentUser, "SELECT geocoding.set_place_name(?, ?, ?)", code, lang, name);
+    }
+
+    /** Weigert een niet-gecureerde naam; zet een vervangen geïmporteerde naam terug. */
+    public void deletePlaceName(String currentUser, String code, String lang) {
+        call(currentUser, "SELECT geocoding.delete_place_name(?, ?)", code, lang);
+    }
+
     /** "Nagekeken": de database zet zelf het tijdstip, de waarde die hier meegaat wordt genegeerd. */
     public void markReviewed(String currentUser, long id) {
         call(currentUser, "SELECT chb.set_attribute(?, 'reviewed_at', NULL)", id);

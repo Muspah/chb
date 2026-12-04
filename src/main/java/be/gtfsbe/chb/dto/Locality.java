@@ -1,5 +1,7 @@
 package be.gtfsbe.chb.dto;
 
+import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -11,11 +13,44 @@ import java.util.Map;
 public record Locality(String code, String source, String label, String error, String reason,
                        Map<String, String> bareNames, Map<String, String> bareNameSources) {
 
+    /**
+     * Antwoord van /api/stops/{id}/locality. Quay: {@code quay} (null = geen rij in de view) en, voor een curator,
+     * {@code options}. StopPlace: {@code quays}. {@code readError}: de view was niet te lezen (bv. geen rechten);
+     * de rest is dan leeg, en het paneel toont de fout in plaats van "geen plaatsgegevens".
+     */
+    public record Info(Locality quay, List<Option> options, List<QuayPlace> quays, String readError) {
+    }
+
     /** Keuze voor locality_code: een deelgemeente in of binnen 2 km van de quay, gelabeld met geocoding.place_label. */
     public record Option(String code, String label) {
     }
 
     /** Plaats van een quay van een StopPlace; label is null bij een ongeldige gecureerde code. */
     public record QuayPlace(long quayId, String code, String label) {
+    }
+
+    /**
+     * Een deelgemeente (of gemeente) met haar namen, voor het cureren van plaatsnamen (ndov V221).
+     * {@code languages}: de talen waarin ze een naam hoort te hebben. {@code geojson}: de polygoon (vereenvoudigd).
+     * {@code sampleQuays}: enkele quays met deze plaats, als voorbeeld.
+     */
+    public record Place(String code, String kind, String label, List<String> languages, String statbelNameNl,
+                        String statbelNameFr, String parentCode, String parentLabel, List<PlaceName> names,
+                        List<SampleQuay> sampleQuays, long quayCount, String geojson) {
+    }
+
+    public record PlaceName(String lang, String name, String source, String curatedBy, OffsetDateTime curatedAt,
+                            String replacedName, String replacedSource) {
+    }
+
+    public record SampleQuay(long id, String name) {
+    }
+
+    /** Werklijst geocoding.topographic_place_missing_name, per plaats de ontbrekende talen samen. */
+    public record MissingName(String code, List<String> langs, String statbelName, String parentName, long quayCount) {
+    }
+
+    /** Rij van een plaats-werklijst: een quay of (kind split) een StopPlace; {@code total} op elke rij hetzelfde. */
+    public record Issue(long id, String path, String locality, String reason, long total) {
     }
 }
