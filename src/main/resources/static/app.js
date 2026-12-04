@@ -1160,13 +1160,16 @@ function cameraSuggestion(detail) {
   return m > CAMERA_FAR_M || (m > HEADING_MIN_M && off > HEADING_OFF_DEG) ? [lat, lon, Math.round(m)] : null;
 }
 
+// Poppetje (Street View), in de stijl van de modus-iconen.
+const PEGMAN_ICON = '<circle cx="12" cy="4.5" r="2.5"/><path d="M9 21v-6H7.5v-5a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v5H15v6z"/>';
+
 function renderStreetViewSection(detail) {
   if (!detail.isQuay || detail.lat == null) return "";
   const suggestion = cameraSuggestion(detail);
   return `
     <section>
       ${suggestion ? `<p class="error-text">${escapeHtml(t("panel.cameraSuggestion", { m: suggestion[2] }))}</p>` : ""}
-      <button class="secondary" id="streetview-btn">${escapeHtml(t("panel.streetViewHeading"))}</button>
+      <button class="secondary with-icon" id="streetview-btn">${svgIcon(PEGMAN_ICON, 16, 2)}${escapeHtml(t("panel.streetViewHeading"))}</button>
     </section>`;
 }
 

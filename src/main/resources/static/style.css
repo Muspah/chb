@@ -604,6 +604,12 @@ button, input, select {
   min-width: 0;
 }
 
+#panel-content .with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
 #panel-content .icon-button {
   display: inline-flex;
   padding: 0.4rem;
