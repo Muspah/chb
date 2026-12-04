@@ -1136,15 +1136,31 @@ function renderStreetViewSection(detail) {
       <h3>${escapeHtml(t("panel.streetViewHeading"))}</h3>
       <div id="streetview-box"><iframe class="streetview" src="${escapeHtml(embed)}" loading="lazy" title="${escapeHtml(t("panel.streetViewHeading"))}"></iframe></div>
       <p><a href="${escapeHtml(open)}" target="_blank" rel="noopener">${escapeHtml(t("panel.streetViewOpen"))}</a></p>
-      ${state.me.curator && key ? `
-      <button class="secondary" id="streetview-aim">${escapeHtml(t("panel.streetViewAim"))}</button>
+      ${state.me.curator ? `
+      ${key ? `<button class="secondary" id="streetview-aim">${escapeHtml(t("panel.streetViewAim"))}</button>
       <span id="streetview-aiming" hidden>
         <span class="hint-text">${escapeHtml(t("panel.streetViewHint"))}</span>
         <button class="secondary" id="streetview-save">${escapeHtml(t("panel.streetViewSave"))}</button>
-      </span>
+      </span>` : ""}
+      <form id="streetview-form">
+        <p class="hint-text">${escapeHtml(t("panel.streetViewPasteHint"))}</p>
+        <input name="url" type="url" placeholder="https://www.google.com/maps/@50.84,4.35,3a,75y,90h,90t/...">
+        <button type="submit" class="secondary">${escapeHtml(t("panel.streetViewPasteSave"))}</button>
+      </form>
       ${detail.attributes?.streetview ? `<button class="secondary" id="streetview-reset">${escapeHtml(t("panel.streetViewReset"))}</button>` : ""}
       <p class="error-text" id="streetview-error"></p>` : ""}
     </section>`;
+}
+
+// Fallback voor als het dagquotum van "Richten" op is: een Street View-link uit Google Maps plakken.
+// "https://www.google.com/maps/@50.8466,4.3528,3a,75y,123.4h,85.2t/..." → "lat,lon,heading,pitch"
+// (t = tilt: 90 is de horizon; pitch = t - 90, positief = omhoog). Geen @lat,lon → null.
+function parseStreetViewUrl(url) {
+  const at = url.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)([^/]*)/);
+  if (!at) return null;
+  const h = at[3].match(/,(-?[\d.]+)h\b/);
+  const tilt = at[3].match(/,([\d.]+)t\b/);
+  return [at[1], at[2], h ? +h[1] : 0, tilt ? Math.round((tilt[1] - 90) * 10) / 10 : 0].join(",");
 }
 
 // Maps JavaScript API pas laden als een curator op "Richten" klikt: alleen dat kost (Dynamic Street View).
@@ -1471,6 +1487,18 @@ function wirePanelActions(detail) {
       await selectStop(detail.id);
     }));
   }));
+  document.getElementById("streetview-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const errorEl = document.getElementById("streetview-error");
+    const value = parseStreetViewUrl(event.target.elements.url.value);
+    if (!value) { errorEl.textContent = t("panel.streetViewBadUrl"); return; }
+    try {
+      await apiFetch("/api/stops/" + detail.id + "/attributes/streetview", { method: "PUT", body: JSON.stringify({ value }) });
+      await selectStop(detail.id);
+    } catch (e) {
+      showActionError(errorEl, e);
+    }
+  });
   document.getElementById("streetview-reset")?.addEventListener("click", () => guarded(async () => {
     await apiFetch("/api/stops/" + detail.id + "/attributes/streetview", { method: "DELETE" });
     await selectStop(detail.id);

@@ -33,7 +33,8 @@ is er niet meer om te bewerken.
 ### Street View
 
 Een quay toont Street View op de plek van de halte. Klik "Richten", loop in het panorama naar de juiste
-plek, draai naar de halte en sla op (attribuut `streetview` = `lat,lon,heading,pitch`). Vraagt de
+plek, draai naar de halte en sla op (attribuut `streetview` = `lat,lon,heading,pitch`). Is het dagquotum
+op, plak dan een Street View-link uit Google Maps in het veld eronder. "Richten" vraagt de
 serverinstelling `chb.google-maps-key` (Maps Embed + JavaScript API, beperkt tot het domein).
 
 ### Attributen
