@@ -10,6 +10,7 @@ import be.gtfsbe.chb.dto.StopIdentifier;
 import be.gtfsbe.chb.dto.MapBounds;
 import be.gtfsbe.chb.dto.GroupCandidate;
 import be.gtfsbe.chb.dto.ModeMismatch;
+import be.gtfsbe.chb.dto.LocationSuspect;
 import be.gtfsbe.chb.dto.MultimodeQuay;
 import be.gtfsbe.chb.dto.StreetViewWorklistItem;
 import be.gtfsbe.chb.dto.NameIssue;
@@ -738,6 +739,54 @@ public class StopViewerRepository {
             (rs, rowNum) -> new StreetViewWorklistItem(rs.getLong("id"), rs.getString("path"), rs.getString("transport_mode"),
                 rs.getString("public_code"), rs.getLong("total")),
             DELETED_ATTRIBUTE_KEY, likePattern, limit, offset);
+    }
+
+    // Drempels voor "locatie verdacht"; app.js toont dezelfde camera-signalen in het paneel (CAMERA_FAR_M, HEADING_OFF_DEG).
+    private static final int CAMERA_FAR_M = 30;
+    private static final int HEADING_OFF_DEG = 90;
+    private static final int HEADING_MIN_M = 5;
+    private static final int SOURCES_APART_M = 25;
+
+    /**
+     * Quays waarvan de locatie verdacht lijkt, verste eerst. Uit streetview (lat,lon,heading,pitch van de camera): de camera
+     * staat ver van de quay, of de curator kijkt van de quay weg. Uit de bronnen: hun locaties liggen onderling ver uiteen
+     * (onderling, zodat een verplaatsing door een curator niet meetelt); een bevestigde Street View haalt dat signaal weg.
+     */
+    public List<LocationSuspect> findLocationSuspects(String query, int limit, int offset) {
+        String sql = """
+            WITH live AS (
+                SELECT q.id, q.lat, q.lon, concat_ws(' > ', CASE WHEN NOT s.is_wrapper AND s.name <> q.name THEN s.name END, q.name) AS path
+                FROM chb.quay q JOIN chb.stop s ON s.id = q.stop_id
+                WHERE q.merged_into_id IS NULL AND q.disabled_at IS NULL AND s.disabled_at IS NULL AND q.lat IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM chb.stop_attribute a WHERE a.stop_id = s.id AND a.key = ?)
+            ), cam AS (
+                SELECT l.id, l.path, ST_DistanceSphere(c.pt, ST_MakePoint(l.lon, l.lat)) AS m,
+                    abs(mod((degrees(ST_Azimuth(c.pt::geography, ST_MakePoint(l.lon, l.lat)::geography)) - v[3] + 540)::numeric, 360) - 180) AS angle
+                FROM live l JOIN chb.quay_attribute a ON a.quay_id = l.id AND a.key = 'streetview'
+                CROSS JOIN LATERAL (SELECT string_to_array(a.value, ',')::float8[] AS v) p
+                CROSS JOIN LATERAL (SELECT ST_SetSRID(ST_MakePoint(v[2], v[1]), 4326) AS pt) c
+            ), src AS (
+                SELECT l.id, l.path, ST_Length(ST_LongestLine(g, g)::geography) AS m
+                FROM live l CROSS JOIN LATERAL (
+                    SELECT ST_Collect(ST_SetSRID(ST_MakePoint(r.lon, r.lat), 4326)) AS g, count(*) AS n
+                    FROM chb.raw_stop r WHERE r.stop_id = l.id AND r.lat IS NOT NULL) r
+                WHERE r.n > 1 AND NOT EXISTS (SELECT 1 FROM chb.quay_attribute a WHERE a.quay_id = l.id AND a.key = 'streetview')
+            ), hits AS (
+                SELECT id, path, 'camera' AS reason, m FROM cam WHERE m > ?
+                UNION ALL SELECT id, path, 'heading', m FROM cam WHERE m > ? AND m <= ? AND angle > ?
+                UNION ALL SELECT id, path, 'sources', m FROM src WHERE m > ?
+            )
+            SELECT id, path, reason, round(m)::int AS meters, count(*) OVER () AS total FROM hits
+            WHERE path ILIKE ?
+            ORDER BY m DESC, id
+            LIMIT ? OFFSET ?
+            """;
+        String likePattern = "%" + (query == null ? "" : query) + "%";
+        return jdbcTemplate.query(sql,
+            (rs, rowNum) -> new LocationSuspect(rs.getLong("id"), rs.getString("path"), rs.getString("reason"),
+                rs.getInt("meters"), rs.getLong("total")),
+            DELETED_ATTRIBUTE_KEY, CAMERA_FAR_M, HEADING_MIN_M, CAMERA_FAR_M, HEADING_OFF_DEG, SOURCES_APART_M,
+            likePattern, limit, offset);
     }
 
     /** Controleview uit ndov V145 (#76): hoort leeg te zijn, dus geen paginering. */

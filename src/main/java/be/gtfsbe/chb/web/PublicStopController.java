@@ -11,6 +11,7 @@ import be.gtfsbe.chb.dto.RailUicWorklistItem;
 import be.gtfsbe.chb.dto.UicConflict;
 import be.gtfsbe.chb.dto.ModeMismatch;
 import be.gtfsbe.chb.dto.MapBounds;
+import be.gtfsbe.chb.dto.LocationSuspect;
 import be.gtfsbe.chb.dto.MultimodeQuay;
 import be.gtfsbe.chb.dto.StreetViewWorklistItem;
 import be.gtfsbe.chb.dto.NameIssue;
@@ -153,6 +154,13 @@ public class PublicStopController {
                                                               @RequestParam(name = "limit", defaultValue = "50") int limit,
                                                               @RequestParam(name = "offset", defaultValue = "0") int offset) {
         return repository.findStreetViewUnconfirmed(query, Math.min(Math.max(limit, 1), 200), Math.max(offset, 0));
+    }
+
+    @GetMapping("/api/review/location-suspects")
+    public List<LocationSuspect> locationSuspects(@RequestParam(name = "q", defaultValue = "") String query,
+                                                  @RequestParam(name = "limit", defaultValue = "50") int limit,
+                                                  @RequestParam(name = "offset", defaultValue = "0") int offset) {
+        return repository.findLocationSuspects(query, Math.min(Math.max(limit, 1), 200), Math.max(offset, 0));
     }
 
     @GetMapping("/api/review/multimode-quays")

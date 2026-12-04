@@ -36,7 +36,12 @@ De knop "Street View" bij een quay opent het beeld groot. Klik daar "Richten", l
 plek, draai naar de halte en sla op (attribuut `streetview` = `lat,lon,heading,pitch`). Is het dagquotum
 op, plak dan een Street View-link uit Google Maps in het veld eronder. Is het standaardbeeld al goed, klik dan
 "Klopt zo": ook dat telt als bevestigd. De werklijst "Street View te bevestigen" onder Review toont elke quay
-waarvoor dat nog moet. "Richten" vraagt de
+waarvoor dat nog moet.
+
+De werklijst "Locatie verdacht" toont quays waarvan de locatie verkeerd lijkt: de Street View-camera staat meer
+dan 30 m van de quay, het beeld kijkt van de quay weg, of de bronnen liggen meer dan 25 m uiteen. Het paneel van zo'n
+quay toont de camera als gestippelde stip op de kaart; dat is een suggestie, verplaatsen doe je zelf met "Locatie
+verplaatsen". "Richten" vraagt de
 serverinstelling `chb.google-maps-key` (Maps Embed + JavaScript API, beperkt tot het domein).
 
 ### Attributen

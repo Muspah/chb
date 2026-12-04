@@ -903,6 +903,8 @@ function wireSearch() {
 
 function closePanel() {
   document.getElementById("panel").hidden = true;
+  state.cameraMarker?.remove();
+  state.cameraMarker = null;
   state.selectedStopId = null;
 }
 
@@ -1113,6 +1115,7 @@ function renderPanel(detail, history) {
 
   content.innerHTML = html;
   wirePanelActions(detail);
+  showCameraSuggestion(detail);
 }
 
 // Street View bij een quay. Attribuut streetview = "lat,lon,heading,pitch" (curator richt het panorama);
@@ -1123,12 +1126,48 @@ function streetViewPov(detail) {
   return sv?.length === 4 && sv.every(Number.isFinite) ? sv : [detail.lat, detail.lon, 0, 0];
 }
 
+// Zelfde drempels als StopViewerRepository.findLocationSuspects.
+const CAMERA_FAR_M = 30;
+const HEADING_OFF_DEG = 90;
+const HEADING_MIN_M = 5;
+
+// Afstand (m) en richting (graden vanaf noord) van punt a naar b, plat benaderd: genoeg voor tientallen meters.
+function distanceAndBearing(aLat, aLon, bLat, bLon) {
+  const dy = (bLat - aLat) * 111320;
+  const dx = (bLon - aLon) * 111320 * Math.cos(aLat * Math.PI / 180);
+  return [Math.hypot(dx, dy), (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360];
+}
+
+// Een bevestigde Street View waarvan de camera ver van de quay staat, of die van de quay wegkijkt: de locatie lijkt
+// verdacht. Geeft [lat, lon, meters] van de camera, of null.
+function cameraSuggestion(detail) {
+  if (!detail.isQuay || detail.lat == null || !detail.attributes?.streetview) return null;
+  const [lat, lon, heading] = streetViewPov(detail);
+  const [m, bearing] = distanceAndBearing(lat, lon, detail.lat, detail.lon);
+  const off = Math.abs(((bearing - heading + 540) % 360) - 180);
+  return m > CAMERA_FAR_M || (m > HEADING_MIN_M && off > HEADING_OFF_DEG) ? [lat, lon, Math.round(m)] : null;
+}
+
 function renderStreetViewSection(detail) {
   if (!detail.isQuay || detail.lat == null) return "";
+  const suggestion = cameraSuggestion(detail);
   return `
     <section>
+      ${suggestion ? `<p class="error-text">${escapeHtml(t("panel.cameraSuggestion", { m: suggestion[2] }))}</p>` : ""}
       <button class="secondary" id="streetview-btn">${escapeHtml(t("panel.streetViewHeading"))}</button>
     </section>`;
+}
+
+// Suggestie, geen actie: een gestippelde stip op de camerapositie. Verplaatsen doet de curator zelf.
+function showCameraSuggestion(detail) {
+  state.cameraMarker?.remove();
+  state.cameraMarker = null;
+  const suggestion = cameraSuggestion(detail);
+  if (!suggestion) return;
+  const element = document.createElement("div");
+  element.className = "camera-marker";
+  element.title = t("panel.cameraMarker");
+  state.cameraMarker = new maplibregl.Marker({ element }).setLngLat([suggestion[1], suggestion[0]]).addTo(state.map);
 }
 
 // Groot in het dialoogvenster van de rapporten; curator richt of plakt hier.
@@ -2149,6 +2188,7 @@ function wireReport() {
   document.getElementById("btn-tec-cities").addEventListener("click", openTecCitiesDialog);
   document.getElementById("btn-multimode-quays").addEventListener("click", openMultimodeQuaysDialog);
   document.getElementById("btn-streetview").addEventListener("click", openStreetViewReportDialog);
+  document.getElementById("btn-location-suspects").addEventListener("click", openLocationSuspectsDialog);
   document.getElementById("btn-mode-mismatches").addEventListener("click", openModeMismatchesDialog);
   document.getElementById("btn-brussels-names").addEventListener("click", openBrusselsNamesDialog);
   document.getElementById("btn-duplicate-quays").addEventListener("click", openDuplicateQuaysDialog);
@@ -2518,40 +2558,40 @@ async function openTecCitiesDialog() {
   render();
 }
 
-// Quays zonder bevestigde Street View (attribuut streetview). Een verplaatsing door de import (ndov V217) zet ze terug.
-async function openStreetViewReportDialog() {
+// Werklijst met filter en "meer laden": rijen uit url (?q=&limit=&offset=), elke rij met een total; klik opent de quay.
+async function openPagedReport({ title, hint, url, none, count, sub }) {
   showDialog(`
-    <h2>${escapeHtml(t("toolbar.streetView"))}</h2>
-    <p class="hint-text">${escapeHtml(t("streetViewReport.hint"))}</p>
-    <p class="hint-text" id="sv-report-count">${escapeHtml(t("common.loading"))}</p>
-    <input type="search" id="sv-report-search" placeholder="${escapeHtml(t("report.filterPlaceholder"))}">
-    <ul id="sv-report-list"></ul>
-    <button type="button" class="secondary" id="sv-report-more" hidden>${escapeHtml(t("report.loadMore"))}</button>
+    <h2>${escapeHtml(title)}</h2>
+    <p class="hint-text">${escapeHtml(hint)}</p>
+    <p class="hint-text" id="paged-count">${escapeHtml(t("common.loading"))}</p>
+    <input type="search" id="paged-search" placeholder="${escapeHtml(t("report.filterPlaceholder"))}">
+    <ul id="paged-list"></ul>
+    <button type="button" class="secondary" id="paged-more" hidden>${escapeHtml(t("report.loadMore"))}</button>
     <div class="dialog-actions">
-      <button type="button" class="secondary" id="sv-report-close">${escapeHtml(t("common.close"))}</button>
+      <button type="button" class="secondary" id="paged-close">${escapeHtml(t("common.close"))}</button>
     </div>
   `);
-  document.getElementById("sv-report-close").addEventListener("click", closeDialog);
+  document.getElementById("paged-close").addEventListener("click", closeDialog);
   const paging = { query: "", offset: 0, limit: 50 };
   let debounceHandle = null;
   let generation = 0;
 
   async function loadPage(reset) {
     if (reset) paging.offset = 0;
-    document.getElementById("sv-report-more").hidden = true;
+    document.getElementById("paged-more").hidden = true;
     const mine = ++generation;
-    const rows = await apiFetch("/api/review/streetview?q=" + encodeURIComponent(paging.query) + "&limit=" + paging.limit + "&offset=" + paging.offset);
-    const list = document.getElementById("sv-report-list");
+    const rows = await apiFetch(url + "?q=" + encodeURIComponent(paging.query) + "&limit=" + paging.limit + "&offset=" + paging.offset);
+    const list = document.getElementById("paged-list");
     if (mine !== generation || !list) return;
     if (reset) {
-      list.innerHTML = rows.length ? "" : `<li class="report-item">${escapeHtml(t("streetViewReport.none"))}</li>`;
-      document.getElementById("sv-report-count").textContent = t("streetViewReport.count", { n: rows.length ? rows[0].total : 0 });
+      list.innerHTML = rows.length ? "" : `<li class="report-item">${escapeHtml(none)}</li>`;
+      document.getElementById("paged-count").textContent = count(rows.length ? rows[0].total : 0);
     }
     for (const row of rows) {
       const li = document.createElement("li");
       li.className = "report-item";
-      const sub = [row.transportMode, row.publicCode].filter(Boolean).join(" · ");
-      li.innerHTML = escapeHtml(row.path) + (sub ? `<div class="report-item-sub">${escapeHtml(sub)}</div>` : "");
+      const line = sub(row);
+      li.innerHTML = escapeHtml(row.path) + (line ? `<div class="report-item-sub">${escapeHtml(line)}</div>` : "");
       li.addEventListener("click", () => {
         closeDialog();
         selectStop(row.id);
@@ -2559,16 +2599,34 @@ async function openStreetViewReportDialog() {
       list.appendChild(li);
     }
     paging.offset += rows.length;
-    document.getElementById("sv-report-more").hidden = rows.length < paging.limit;
+    document.getElementById("paged-more").hidden = rows.length < paging.limit;
   }
 
-  document.getElementById("sv-report-search").addEventListener("input", (event) => {
+  document.getElementById("paged-search").addEventListener("input", (event) => {
     clearTimeout(debounceHandle);
     paging.query = event.target.value.trim();
     debounceHandle = setTimeout(() => loadPage(true), 250);
   });
-  document.getElementById("sv-report-more").addEventListener("click", () => loadPage(false));
+  document.getElementById("paged-more").addEventListener("click", () => loadPage(false));
   await loadPage(true);
+}
+
+// Quays zonder bevestigde Street View (attribuut streetview). Een verplaatsing door de import (ndov V217) zet ze terug.
+function openStreetViewReportDialog() {
+  return openPagedReport({
+    title: t("toolbar.streetView"), hint: t("streetViewReport.hint"), url: "/api/review/streetview",
+    none: t("streetViewReport.none"), count: (n) => t("streetViewReport.count", { n }),
+    sub: (row) => [row.transportMode, row.publicCode].filter(Boolean).join(" · "),
+  });
+}
+
+// Quays waarvan de locatie verdacht lijkt (camera ver weg, kijkrichting ernaast, bronnen uiteen), verste eerst.
+function openLocationSuspectsDialog() {
+  return openPagedReport({
+    title: t("toolbar.locationSuspects"), hint: t("locationSuspects.hint"), url: "/api/review/location-suspects",
+    none: t("locationSuspects.none"), count: (n) => t("locationSuspects.count", { n }),
+    sub: (row) => t("locationSuspects.reason." + row.reason, { m: row.meters }),
+  });
 }
 
 // chb.multimode_quay (ndov V145): hoort leeg te zijn. Blijft staan bij een vervoerder zonder splitsing
