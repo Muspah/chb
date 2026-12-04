@@ -1281,3 +1281,9 @@ button, input, select {
 #panel-content .locality .loc-place .icon-button { padding: 0.2rem; vertical-align: middle; }
 .missing-place form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-top: 0.3rem; }
 .missing-place input { width: 11rem; }
+/* Plaatsnaam-venster: taal links naast het veld, zoals het namenblok in het paneel. */
+#dialog-box dl.place-names { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.5rem 0.75rem; align-items: start; }
+#dialog-box dl.place-names dt { font-weight: 600; padding-top: 0.4rem; }
+#dialog-box dl.place-names dd { margin: 0; }
+#dialog-box form.place-name-form { display: flex; align-items: center; gap: 0.35rem; }
+#dialog-box form.place-name-form input { flex: 1; min-width: 0; }
