@@ -1318,7 +1318,7 @@ function renderNamesSection(detail) {
         ${langs.map(row).join("")}
         <dt title="${escapeHtml(t("panel.defaultName"))}">${escapeHtml(t("panel.defaultNameShort"))}</dt>
         <dd>${escapeHtml(detail.defaultName || "-")}${detail.defaultLang ? ` <span class="hint-text">(${escapeHtml(detail.defaultLang)})</span>` : ""}</dd>
-        ${state.me.curator && detail.nameReason ? `<dt>${escapeHtml(t("panel.nameReason"))}</dt><dd>${escapeHtml(detail.nameReason)}</dd>` : ""}
+        ${state.me.curator && detail.nameReason ? `<dt title="${escapeHtml(t("panel.nameReason"))}">${escapeHtml(t("panel.nameReasonShort"))}</dt><dd>${escapeHtml(detail.nameReason)}</dd>` : ""}
       </dl>
       ${state.me.curator ? `<p class="hint-text">${escapeHtml(t("panel.namesEditHint"))}</p><span class="error-text" id="name-error"></span>` : ""}
     </section>`;
