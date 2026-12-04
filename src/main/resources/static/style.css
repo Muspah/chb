@@ -1290,3 +1290,9 @@ button, input, select {
 .prefix-row form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-top: 0.3rem; }
 .prefix-row input[name="prefix"] { width: 10rem; }
 .prefix-row input[name="note"] { width: 9rem; }
+/* Werklijsten met invoer per rij (voorvoegsels, deelgemeenten zonder naam): breder venster, langere lijst, geen zijwaarts scrollen. */
+#dialog-box:has(.prefix-row, .missing-place) { max-width: 860px; }
+#dialog-box:has(.prefix-row, .missing-place) #names-list { max-height: 58vh; overflow-x: hidden; }
+.prefix-row, .missing-place { overflow-wrap: anywhere; }
+.prefix-row select { max-width: 100%; }
+#dialog-box #prefix-operator { width: auto; }

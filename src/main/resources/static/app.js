@@ -2821,7 +2821,7 @@ function showPlaceOutline(place) {
   } else {
     state.map.addSource("place-outline", { type: "geojson", data });
     state.map.addLayer({ id: "place-outline", type: "line", source: "place-outline",
-      paint: { "line-color": "#a84a1f", "line-width": 2, "line-dasharray": [2, 1.5] } });
+      paint: { "line-color": "#d4541c", "line-width": 3.5, "line-opacity": 0.9, "line-dasharray": [2, 1.2] } });
   }
   // ST_SimplifyPreserveTopology kan van een MultiPolygon een Polygon maken: diepte volgens het type.
   const points = data.geometry.coordinates.flat(data.geometry.type === "MultiPolygon" ? 2 : 1);
@@ -3018,20 +3018,38 @@ async function openLocalityPrefixDialog() {
     render();
   }
 
-  function render() {
-    const list = document.getElementById("names-list");
+  const rowKey = (r) => [r.operator, r.prefix, r.subCode].join("|");
+  function filtered() {
     const f = prefixView.search.toLowerCase();
     const match = (r) => !f || [r.prefix, r.subLabel, r.municipalityLabel, r.placeLabel, ...(r.examples || [])].join(" ").toLowerCase().includes(f);
-    const filtered = rows.filter((r) => match(r) && (prefixView.decisions || !prefixView.operator || r.operator === prefixView.operator));
-    document.getElementById("prefix-count").textContent = t("prefixes.count", { n: filtered.length });
-    list.innerHTML = filtered.length ? "" : `<li class="report-item">${escapeHtml(t("prefixes.none"))}</li>`;
-    for (const row of filtered.slice(0, shown)) list.appendChild(prefixView.decisions ? decisionItem(row) : candidateItem(row));
-    document.getElementById("prefix-more").hidden = filtered.length <= shown;
+    return rows.filter((r) => match(r) && (prefixView.decisions || !prefixView.operator || r.operator === prefixView.operator));
+  }
+
+  // Na een beslissing: de view opnieuw (een beslissing kan ook rijen van de andere vervoerder afdekken), maar alleen
+  // verdwenen rijen weghalen. Opnieuw tekenen zou de rijen onder de muis verschuiven, en dan klikt men op een andere rij.
+  async function refreshInPlace() {
+    const fresh = await apiFetch("/api/review/locality-prefixes");
+    const list = document.getElementById("names-list");
+    if (!list || prefixView.decisions) return;
+    rows = fresh;
+    const keep = new Set(fresh.map(rowKey));
+    list.querySelectorAll("li[data-key]").forEach((li) => keep.has(li.dataset.key) || li.remove());
+    document.getElementById("prefix-count").textContent = t("prefixes.count", { n: filtered().length });
+  }
+
+  function render() {
+    const list = document.getElementById("names-list");
+    const filteredRows = filtered();
+    document.getElementById("prefix-count").textContent = t("prefixes.count", { n: filteredRows.length });
+    list.innerHTML = filteredRows.length ? "" : `<li class="report-item">${escapeHtml(t("prefixes.none"))}</li>`;
+    for (const row of filteredRows.slice(0, shown)) list.appendChild(prefixView.decisions ? decisionItem(row) : candidateItem(row));
+    document.getElementById("prefix-more").hidden = filteredRows.length <= shown;
   }
 
   function candidateItem(row) {
     const li = document.createElement("li");
     li.className = "report-item prefix-row";
+    li.dataset.key = rowKey(row);
     li.innerHTML = `<strong>${escapeHtml(row.prefix)}</strong> · ${escapeHtml(row.operator)} · ${localityHtml(row.subLabel)}
         <span class="hint-text">· ${escapeHtml(t("prefixes.quays", { n: row.quays }))}</span>
       <div class="report-item-sub">${escapeHtml(row.examples.join(" · "))}</div>
@@ -3059,10 +3077,9 @@ async function openLocalityPrefixDialog() {
         await apiFetch("/api/locality-prefixes", { method: "POST", body: JSON.stringify({
           prefix: form.elements.prefix.value, placeCode: form.elements.place.value,
           decision: button.dataset.decision, note: form.elements.note.value }) });
-        // Meteen weg; daarna de view opnieuw (een beslissing kan ook rijen van de andere vervoerder afdekken).
         rows.splice(rows.indexOf(row), 1);
-        render();
-        load().catch(showError);
+        li.remove();
+        refreshInPlace().catch(showError);
       } catch (e) {
         showActionError(errorEl, e);
       }
