@@ -1161,3 +1161,9 @@ button, input, select {
 .tec-city-row .error-text {
   flex-basis: 100%;
 }
+
+.streetview {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border: 0;
+}

@@ -105,7 +105,7 @@ function httpStatusMessage(status) {
 // inloglink weer verschijnt.
 function sessionExpired() {
   if (!state.me.authenticated) return;
-  state.me = { authenticated: false, curator: false, name: null, email: null };
+  state.me = { ...state.me, authenticated: false, curator: false, name: null, email: null };
   renderAuthArea();
   document.getElementById("toolbar").hidden = true;
   if (!document.getElementById("panel").hidden && state.lastDetail) {
@@ -1088,6 +1088,7 @@ function renderPanel(detail, history) {
       <dt>${escapeHtml(t("panel.synthetic"))}</dt><dd>${detail.isSynthetic ? escapeHtml(t("common.yes")) : escapeHtml(t("common.no"))}</dd>
     </dl>
     ${renderNamesSection(detail)}
+    ${renderStreetViewSection(detail)}
     ${renderIdentifiersSection(detail)}
     ${reviewSection}
     ${wrapperSection}
@@ -1112,6 +1113,51 @@ function renderPanel(detail, history) {
 
   content.innerHTML = html;
   wirePanelActions(detail);
+}
+
+// Street View bij een quay. Attribuut streetview = "lat,lon,heading,pitch" (curator richt het panorama);
+// zonder attribuut kiest Google het dichtste panorama bij de halte, kijkrichting noord.
+// Met key de officiële Maps Embed API (gratis); zonder key de sleutelloze, ongedocumenteerde svembed.
+function streetViewPov(detail) {
+  const sv = detail.attributes?.streetview?.split(",").map(Number);
+  return sv?.length === 4 && sv.every(Number.isFinite) ? sv : [detail.lat, detail.lon, 0, 0];
+}
+
+function renderStreetViewSection(detail) {
+  if (!detail.isQuay || detail.lat == null) return "";
+  const key = state.me.googleMapsKey;
+  const [lat, lon, heading, pitch] = streetViewPov(detail);
+  const embed = key
+    ? `https://www.google.com/maps/embed/v1/streetview?key=${encodeURIComponent(key)}&location=${lat},${lon}&heading=${heading}&pitch=${pitch}`
+    : `https://maps.google.com/maps?layer=c&cbll=${lat},${lon}&cbp=11,${heading},0,0,${-pitch}&output=svembed`;
+  const open = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lon}&heading=${heading}&pitch=${pitch}`;
+  return `
+    <section>
+      <h3>${escapeHtml(t("panel.streetViewHeading"))}</h3>
+      <div id="streetview-box"><iframe class="streetview" src="${escapeHtml(embed)}" loading="lazy" title="${escapeHtml(t("panel.streetViewHeading"))}"></iframe></div>
+      <p><a href="${escapeHtml(open)}" target="_blank" rel="noopener">${escapeHtml(t("panel.streetViewOpen"))}</a></p>
+      ${state.me.curator && key ? `
+      <button class="secondary" id="streetview-aim">${escapeHtml(t("panel.streetViewAim"))}</button>
+      <span id="streetview-aiming" hidden>
+        <span class="hint-text">${escapeHtml(t("panel.streetViewHint"))}</span>
+        <button class="secondary" id="streetview-save">${escapeHtml(t("panel.streetViewSave"))}</button>
+      </span>
+      ${detail.attributes?.streetview ? `<button class="secondary" id="streetview-reset">${escapeHtml(t("panel.streetViewReset"))}</button>` : ""}
+      <p class="error-text" id="streetview-error"></p>` : ""}
+    </section>`;
+}
+
+// Maps JavaScript API pas laden als een curator op "Richten" klikt: alleen dat kost (Dynamic Street View).
+let googleMapsLoading;
+function loadGoogleMaps() {
+  googleMapsLoading ??= new Promise((resolve, reject) => {
+    window.chbGoogleMapsReady = resolve;
+    const script = document.createElement("script");
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(state.me.googleMapsKey)}&loading=async&callback=chbGoogleMapsReady`;
+    script.onerror = () => { googleMapsLoading = null; reject(new Error("Google Maps")); };
+    document.head.append(script);
+  });
+  return googleMapsLoading;
 }
 
 // Alle talen uit chb.quay_names/stop_names, de default van het taalgebied en (curator) waarom die afwijkt.
@@ -1404,6 +1450,31 @@ function wirePanelActions(detail) {
       await selectStop(detail.id);
     }));
   });
+
+  document.getElementById("streetview-aim")?.addEventListener("click", (event) => guarded(async () => {
+    await loadGoogleMaps();
+    const [lat, lng, heading, pitch] = streetViewPov(detail);
+    const box = document.getElementById("streetview-box");
+    box.innerHTML = '<div class="streetview"></div>';
+    const pano = new google.maps.StreetViewPanorama(box.firstChild, {
+      position: { lat, lng }, pov: { heading, pitch }, addressControl: false, fullscreenControl: false,
+    });
+    event.target.hidden = true;
+    document.getElementById("streetview-aiming").hidden = false;
+    document.getElementById("streetview-save").addEventListener("click", () => guarded(async () => {
+      const pos = pano.getPosition();
+      const pov = pano.getPov();
+      if (!pos) return;
+      const round = (x, d) => Math.round(x * 10 ** d) / 10 ** d;
+      const value = [round(pos.lat(), 7), round(pos.lng(), 7), round(pov.heading, 1), round(pov.pitch, 1)].join(",");
+      await apiFetch("/api/stops/" + detail.id + "/attributes/streetview", { method: "PUT", body: JSON.stringify({ value }) });
+      await selectStop(detail.id);
+    }));
+  }));
+  document.getElementById("streetview-reset")?.addEventListener("click", () => guarded(async () => {
+    await apiFetch("/api/stops/" + detail.id + "/attributes/streetview", { method: "DELETE" });
+    await selectStop(detail.id);
+  }));
 
   // Leeg opslaan = curatornaam weg, de bronnaam geldt weer.
   document.querySelectorAll(".name-form").forEach((form) => {

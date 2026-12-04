@@ -94,10 +94,15 @@ public class SecurityConfig {
             .addFilterAfter(new MaxSessionAgeFilter(), SecurityContextHolderFilter.class)
             // style-src-attr: de markers en enkele tabelrijen hebben een inline style-attribuut.
             // MapLibre: start zijn workers vanaf een blob:-URL en haalt de tegels met fetch op (connect-src).
+            // Google: Street View-embed (frame-src) en het panorama om te richten (Maps JavaScript API;
+            // die zet zelf <style>-elementen, vandaar 'unsafe-inline' in style-src).
             .headers(headers -> headers.contentSecurityPolicy(csp -> csp.policyDirectives(
-                "default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' https://unpkg.com; "
-                    + "style-src-attr 'unsafe-inline'; img-src 'self' data: blob: https://unpkg.com https://tile.openstreetmap.org; "
-                    + "connect-src 'self' https://tile.openstreetmap.org; worker-src blob:; "
+                "default-src 'self'; script-src 'self' https://unpkg.com https://*.googleapis.com https://*.gstatic.com; "
+                    + "style-src 'self' 'unsafe-inline' https://unpkg.com https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
+                    + "img-src 'self' data: blob: https://unpkg.com https://tile.openstreetmap.org "
+                    + "https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.ggpht.com https://*.googleusercontent.com; "
+                    + "connect-src 'self' https://tile.openstreetmap.org https://*.googleapis.com https://*.google.com; "
+                    + "worker-src blob:; frame-src https://www.google.com https://maps.google.com; "
                     + "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")))
             .oauth2Login(oauth2 -> oauth2
                 // alwaysUse=true: zonder dit wint Spring Security's RequestCache na login van

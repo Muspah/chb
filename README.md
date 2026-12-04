@@ -30,6 +30,12 @@ en sla op (attribuut `name_<taal>`). Leeg opslaan haalt de curatornaam weg; dan 
 bron, die grijs in het veld staat. De standaard (taalgebied) volgt vanzelf. Een aparte interne naam
 is er niet meer om te bewerken.
 
+### Street View
+
+Een quay toont Street View op de plek van de halte. Klik "Richten", loop in het panorama naar de juiste
+plek, draai naar de halte en sla op (attribuut `streetview` = `lat,lon,heading,pitch`). Vraagt de
+serverinstelling `chb.google-maps-key` (Maps Embed + JavaScript API, beperkt tot het domein).
+
 ### Attributen
 
 Losse sleutels en waarden onder het formulier, voor vrije sleutels. Type, code en ouder horen in het
