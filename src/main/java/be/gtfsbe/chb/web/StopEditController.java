@@ -3,6 +3,7 @@ package be.gtfsbe.chb.web;
 import be.gtfsbe.chb.dto.AddIdentifierRequest;
 import be.gtfsbe.chb.dto.AttributeUpsertRequest;
 import be.gtfsbe.chb.dto.CreateStopRequest;
+import be.gtfsbe.chb.dto.Epiap;
 import be.gtfsbe.chb.dto.Locality;
 import be.gtfsbe.chb.dto.GroupStopsRequest;
 import be.gtfsbe.chb.dto.MergeRequest;
@@ -181,6 +182,21 @@ public class StopEditController {
     @DeleteMapping("/api/identifiers/{identifierId}")
     public ResponseEntity<Void> removeIdentifier(@AuthenticationPrincipal OidcUser user, @PathVariable long identifierId) {
         repository.removeIdentifier(CurrentUser.email(user), identifierId);
+        return ResponseEntity.noContent().build();
+    }
+
+    // --- Curated EPIAP-waarde (ndov V230, chb#36): wint van elke bron; de nlchb-waarde blijft ernaast staan.
+
+    @PutMapping("/api/elements/{id}/curated/{key}")
+    public ResponseEntity<Void> setCurated(@AuthenticationPrincipal OidcUser user, @PathVariable long id, @PathVariable String key,
+                                           @RequestBody Epiap.CuratedRequest request) {
+        repository.setCuratedProperty(CurrentUser.email(user), id, key, request.value(), request.observedAt(), request.note());
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/api/elements/{id}/curated/{key}")
+    public ResponseEntity<Void> deleteCurated(@AuthenticationPrincipal OidcUser user, @PathVariable long id, @PathVariable String key) {
+        repository.deleteCuratedProperty(CurrentUser.email(user), id, key);
         return ResponseEntity.noContent().build();
     }
 

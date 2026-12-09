@@ -4,6 +4,7 @@ import be.gtfsbe.chb.dto.BrusselsNames;
 import be.gtfsbe.chb.dto.DuplicateNameGroup;
 import be.gtfsbe.chb.dto.GroupCandidate;
 import be.gtfsbe.chb.dto.DuplicateQuay;
+import be.gtfsbe.chb.dto.Epiap;
 import be.gtfsbe.chb.dto.IdentifierConflict;
 import be.gtfsbe.chb.dto.IdentifierScheme;
 import be.gtfsbe.chb.dto.IdentifierWorklistItem;
@@ -249,6 +250,16 @@ public class PublicStopController {
     @GetMapping("/api/review/nl-chb")
     public List<NlChbLink> nlChbLinks() {
         return repository.findAllNlChbLinks();
+    }
+
+    @GetMapping("/api/review/epiap-conflicts")
+    public List<Epiap.Conflict> epiapConflicts() {
+        return repository.findEpiapConflicts();
+    }
+
+    @GetMapping("/api/review/epiap-curation-checks")
+    public List<Epiap.CurationCheck> epiapCurationChecks() {
+        return repository.findEpiapCurationChecks();
     }
 
     @GetMapping("/api/review/places/{code}")

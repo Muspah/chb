@@ -2399,6 +2399,7 @@ function wireReport() {
   document.getElementById("btn-rail-uic").addEventListener("click", openRailUicDialog);
   document.getElementById("btn-identifiers").addEventListener("click", openIdentifiersDialog);
   document.getElementById("btn-nl-chb").addEventListener("click", () => guarded(openNlChbDialog));
+  document.getElementById("btn-epiap").addEventListener("click", () => guarded(openEpiapDialog));
   // Dicht bij een klik op een rapport of ernaast, en met Escape.
   const menu = document.getElementById("reports-menu");
   document.addEventListener("click", (event) => {
@@ -3238,6 +3239,155 @@ async function openNlChbDialog() {
     showQuayMarks(rowsNow.map((r) => r.quayId), rowsNow.map((r) => NL_STATE_COLOR[r.state]));
   });
   render();
+}
+
+// Toegankelijkheid: bronnen die elkaar tegenspreken (ndov V228-V230, chb#36). De database kiest de winnaar
+// (vaste rang per bron); een curator zet een curated waarde met reden en datum, die wint van alles.
+// "Open": de export publiceert nog een bronwaarde; "opgelost": curated wint; "nakijken": epiap_curation_check.
+const epiapView = { view: "open", operator: "" };
+async function openEpiapDialog() {
+  showDialog(`
+    <h2>${escapeHtml(t("toolbar.epiap"))}</h2>
+    <p class="hint-text">${escapeHtml(t("epiap.hint"))}</p>
+    <div id="names-filters">
+      <select id="epiap-view">${["open", "curated", "check"].map((v) => `<option value="${v}">${escapeHtml(t("epiap.view." + v))}</option>`).join("")}</select>
+      <select id="epiap-operator"><option value="">${escapeHtml(t("epiap.allOperators"))}</option></select>
+      <span id="epiap-count" class="hint-text">${escapeHtml(t("common.loading"))}</span>
+    </div>
+    <ul id="names-list"></ul>
+    <div class="dialog-actions">
+      <button type="button" class="secondary" id="epiap-csv">${escapeHtml(t("epiap.csv"))}</button>
+      <button type="button" class="secondary" id="epiap-map">${escapeHtml(t("place.showOnMap"))}</button>
+      <button type="button" class="secondary" id="epiap-close">${escapeHtml(t("common.close"))}</button>
+    </div>
+  `);
+  const el = (id) => document.getElementById(id);
+  el("epiap-close").addEventListener("click", closeDialog);
+  let conflicts = [];
+  let checks = [];
+  const split = (s) => { const [source, value, observedAt] = s.split("|"); return { source, value, observedAt }; };
+  const opSchema = (o) => o.split("|")[0];
+  const candidatesText = (list) => list.map(split).map((c) => `${c.source}: ${c.value}${c.observedAt ? " (" + c.observedAt + ")" : ""}`).join(" · ");
+  const filtered = () => epiapView.view === "check" ? checks : conflicts.filter((r) =>
+    (epiapView.view === "curated") === (r.publishedSource === "curated")
+    && (!epiapView.operator || r.operators.some((o) => opSchema(o) === epiapView.operator)));
+
+  async function load() {
+    [conflicts, checks] = await Promise.all([apiFetch("/api/review/epiap-conflicts"), apiFetch("/api/review/epiap-curation-checks")]);
+    if (!el("epiap-count")) return;
+    const ops = [...new Set(conflicts.flatMap((r) => r.operators.map(opSchema)))].sort();
+    const select = el("epiap-operator");
+    select.innerHTML = `<option value="">${escapeHtml(t("epiap.allOperators"))}</option>`
+      + ops.map((o) => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join("");
+    select.value = ops.includes(epiapView.operator) ? epiapView.operator : "";
+    render();
+  }
+
+  async function act(errorEl, url, options) {
+    errorEl.textContent = "";
+    try {
+      await apiFetch(url, options);
+      await load();
+    } catch (e) {
+      showActionError(errorEl, e);
+    }
+  }
+
+  const curatedUrl = (r) => `/api/elements/${r.elementId}/curated/${encodeURIComponent(r.key)}`;
+  const nameLink = (r) => `<a href="#" class="epiap-open">${escapeHtml(r.name || String(r.elementId))}</a> <span class="badge">${escapeHtml(r.key)}</span>`;
+
+  function wireOpen(li, r) {
+    li.querySelector(".epiap-open").addEventListener("click", (event) => {
+      event.preventDefault();
+      closeDialog();
+      selectStop(r.elementId);
+    });
+  }
+
+  function conflictItem(r) {
+    const li = document.createElement("li");
+    li.className = "report-item prefix-row";
+    const values = [...new Set(["true", "false", ...(r.netexClass === "StopPlace" ? ["partial"] : []), ...r.candidates.map((c) => split(c).value)])];
+    const curated = r.publishedSource === "curated";
+    li.innerHTML = `${nameLink(r)}
+        <span class="hint-text">· ${escapeHtml(t("epiap.kind." + r.kind))} · ${escapeHtml(t("epiap.published", { value: r.publishedValue, source: r.publishedSource }))}</span>
+      <div class="report-item-sub">${escapeHtml(candidatesText(r.candidates))}</div>
+      <div class="report-item-sub">${escapeHtml(r.operators.map((o) => o.replace("|", " ")).join(" · ") || t("epiap.noOperator"))}</div>
+      ${curated ? `<div class="report-item-sub">${escapeHtml([r.curatedNote, t("place.curatedBy", { by: r.curatedBy, date: r.curatedObservedAt })].join(" · "))}</div>` : ""}
+      <form class="prefix-form">
+        <select name="value">${values.map((v) => `<option${v === r.publishedValue ? " selected" : ""}>${escapeHtml(v)}</option>`).join("")}</select>
+        <input type="date" name="observedAt" required value="${new Date().toISOString().slice(0, 10)}" title="${escapeHtml(t("epiap.observedAt"))}">
+        <input name="note" required placeholder="${escapeHtml(t("epiap.note"))}">
+        <button type="submit">${escapeHtml(t("epiap.set"))}</button>
+        ${curated ? `<button type="button" class="secondary epiap-undo">${escapeHtml(t("prefixes.undo"))}</button>` : ""}
+      </form>
+      <span class="error-text"></span>`;
+    wireOpen(li, r);
+    const form = li.querySelector("form");
+    const errorEl = li.querySelector(".error-text");
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      act(errorEl, curatedUrl(r), { method: "PUT", body: JSON.stringify({
+        value: form.elements.value.value, observedAt: form.elements.observedAt.value, note: form.elements.note.value }) });
+    });
+    li.querySelector(".epiap-undo")?.addEventListener("click", () => act(errorEl, curatedUrl(r), { method: "DELETE" }));
+    return li;
+  }
+
+  function checkItem(r) {
+    const li = document.createElement("li");
+    li.className = "report-item prefix-row";
+    li.innerHTML = `${nameLink(r)}
+        <span class="badge loc-reason ${r.reason === "stale" ? "" : "loc-muted"}" title="${escapeHtml(t("epiap.reasonHint." + r.reason))}">${escapeHtml(t("epiap.reason." + r.reason))}</span>
+        <span class="hint-text">· curated: ${escapeHtml(r.curatedValue)} (${escapeHtml(r.curatedObservedAt ?? "")})</span>
+      <div class="report-item-sub">${escapeHtml(candidatesText(r.others))}</div>
+      <div class="report-item-sub">${escapeHtml(r.note ?? "")}</div>
+      <button type="button" class="secondary epiap-undo">${escapeHtml(t("epiap.removeCurated"))}</button>
+      <span class="error-text"></span>`;
+    wireOpen(li, r);
+    li.querySelector(".epiap-undo").addEventListener("click", () => act(li.querySelector(".error-text"), curatedUrl(r), { method: "DELETE" }));
+    return li;
+  }
+
+  function render() {
+    const list = el("names-list");
+    const rows = filtered();
+    el("epiap-operator").hidden = epiapView.view === "check";
+    el("epiap-csv").hidden = epiapView.view === "check";
+    el("epiap-count").textContent = t("epiap.count", { n: rows.length });
+    list.innerHTML = rows.length ? "" : `<li class="report-item">${escapeHtml(t("epiap.none"))}</li>`;
+    for (const r of rows) list.appendChild(epiapView.view === "check" ? checkItem(r) : conflictItem(r));
+  }
+
+  // Eén regel per vervoerdershalte, zodat elke vervoerder zijn eigen stop_id's krijgt.
+  el("epiap-csv").addEventListener("click", () => {
+    const q = (v) => `"${String(v ?? "").replaceAll('"', '""')}"`;
+    const lines = [["operator", "operator_stop_id", "chb_id", "netex_class", "name", "key", "kind", "operator_value",
+      "published_value", "published_source", "candidates"].join(",")];
+    for (const r of filtered()) {
+      const gtfs = r.candidates.map(split).find((c) => c.source === "gtfs")?.value;
+      for (const o of r.operators.length ? r.operators : ["|"]) {
+        const [schema, stopId] = o.split("|");
+        if (epiapView.operator && schema !== epiapView.operator) continue;
+        lines.push([schema, stopId, r.elementId, r.netexClass, r.name, r.key, r.kind, gtfs, r.publishedValue, r.publishedSource,
+          candidatesText(r.candidates)].map(q).join(","));
+      }
+    }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([lines.join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" }));
+    a.download = `accessibility-conflicts${epiapView.operator ? "-" + epiapView.operator : ""}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+  el("epiap-map").addEventListener("click", () => {
+    const ids = filtered().map((r) => r.elementId);
+    closeDialog();
+    showQuayMarks(ids);
+  });
+  el("epiap-view").value = epiapView.view;
+  el("epiap-view").addEventListener("change", () => { epiapView.view = el("epiap-view").value; render(); });
+  el("epiap-operator").addEventListener("change", () => { epiapView.operator = el("epiap-operator").value; render(); });
+  await load();
 }
 
 // chb.multimode_quay (ndov V145): hoort leeg te zijn. Blijft staan bij een vervoerder zonder splitsing

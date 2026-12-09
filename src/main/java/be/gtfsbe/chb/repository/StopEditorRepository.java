@@ -203,6 +203,15 @@ public class StopEditorRepository {
         call(currentUser, "SELECT chb.remove_identifier(?)", identifierId);
     }
 
+    /** Curated EPIAP-waarde (ndov V230); datatype, verplichte note en datum controleert de database (UC008). */
+    public void setCuratedProperty(String currentUser, long elementId, String key, String value, java.time.LocalDate observedAt, String note) {
+        call(currentUser, "SELECT chb.set_curated_property(?, ?, ?, ?, ?)", elementId, key, value, observedAt, note);
+    }
+
+    public void deleteCuratedProperty(String currentUser, long elementId, String key) {
+        call(currentUser, "SELECT chb.delete_curated_property(?, ?)", elementId, key);
+    }
+
     private void call(String currentUser, String sql, Object... args) {
         runner.runAs(currentUser, jdbc -> {
             jdbc.query(sql, rs -> { }, args);

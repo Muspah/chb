@@ -3,6 +3,7 @@ package be.gtfsbe.chb.repository;
 import be.gtfsbe.chb.dto.BrusselsNames;
 import be.gtfsbe.chb.dto.DuplicateNameGroup;
 import be.gtfsbe.chb.dto.DuplicateQuay;
+import be.gtfsbe.chb.dto.Epiap;
 import be.gtfsbe.chb.dto.IdentifierConflict;
 import be.gtfsbe.chb.dto.IdentifierScheme;
 import be.gtfsbe.chb.dto.IdentifierWorklistItem;
@@ -1049,6 +1050,48 @@ public class StopViewerRepository {
                 rs.getString("other_fr"), rs.getString("other_nl"), rs.getInt("distance_m")),
             (Object) quays.keySet().toArray(Long[]::new), (Object) quays.keySet().toArray(Long[]::new));
         return new BrusselsNames(stopPlaces, pairs);
+    }
+
+    /** Naam van een StopPlace of Quay in de EPIAP-rapporten; quay_names filtert enkel snel met het id erbij. */
+    private static final String EPIAP_NAME = """
+        coalesce((SELECT qn.default_name FROM chb.quay_names qn WHERE qn.quay_id = c.element_id),
+                 (SELECT s.name FROM chb.stop s WHERE s.id = c.element_id)) AS name""";
+
+    /** chb.epiap_conflict (ndov V228) met vervoerder + feed-stop_id en de curated rij; ~1,5 s voor ~15 rijen. */
+    public List<Epiap.Conflict> findEpiapConflicts() {
+        return jdbcTemplate.query("""
+            SELECT c.element_id, c.netex_class, c.key, c.kind, c.published_value, c.published_source,
+                   ARRAY(SELECT x ->> 'source' || '|' || (x ->> 'value') || '|' || coalesce(x ->> 'observed_at', '')
+                         FROM jsonb_array_elements(c.candidates) WITH ORDINALITY AS t(x, i) ORDER BY i) AS candidates,
+                   ARRAY(SELECT DISTINCT r.source_schema || '|' || r.source_id FROM chb.raw_stop r
+                         WHERE r.source_schema !~ '^bmc_'
+                           AND (r.stop_id = c.element_id OR r.stop_id IN (SELECT q.id FROM chb.quay q WHERE q.stop_id = c.element_id
+                                AND q.merged_into_id IS NULL AND q.disabled_at IS NULL))) AS operators,
+                   p.note, p.observed_at, p.updated_by,
+            """ + EPIAP_NAME + """
+
+            FROM chb.epiap_conflict c
+            LEFT JOIN chb.element_property p ON p.element_id = c.element_id AND p.key = c.key AND p.source = 'curated'
+            ORDER BY c.key, c.element_id
+            """, (rs, rowNum) -> new Epiap.Conflict(rs.getLong("element_id"), rs.getString("netex_class"), rs.getString("key"),
+                rs.getString("kind"), textArray(rs, "candidates"), rs.getString("published_value"), rs.getString("published_source"),
+                rs.getString("name"), textArray(rs, "operators"), rs.getString("note"),
+                rs.getObject("observed_at", java.time.LocalDate.class), rs.getString("updated_by")));
+    }
+
+    /** chb.epiap_curation_check (ndov V229): curated waarden om opnieuw te bekijken; hoort leeg te zijn. */
+    public List<Epiap.CurationCheck> findEpiapCurationChecks() {
+        return jdbcTemplate.query("""
+            SELECT c.element_id, c.netex_class, c.key, c.curated_value, c.curated_observed_at, c.note, c.reason,
+                   ARRAY(SELECT x ->> 'source' || '|' || (x ->> 'value') || '|' || coalesce(x ->> 'observed_at', '')
+                         FROM jsonb_array_elements(c.others) x) AS others,
+            """ + EPIAP_NAME + """
+
+            FROM chb.epiap_curation_check c
+            ORDER BY c.reason, c.key, c.element_id
+            """, (rs, rowNum) -> new Epiap.CurationCheck(rs.getLong("element_id"), rs.getString("netex_class"), rs.getString("key"),
+                rs.getString("curated_value"), rs.getObject("curated_observed_at", java.time.LocalDate.class), rs.getString("note"),
+                rs.getString("reason"), textArray(rs, "others"), rs.getString("name")));
     }
 
     /** Voorstellen uit ndov V143 (#67). Geen paginering: ~750 rijen in ~0,2 s; de lijst filtert client-side. */
