@@ -90,8 +90,10 @@ public class EditorTransactionRunner {
         HttpStatus status = switch (state) {
             case "UC001", "55P03", "40P01" -> HttpStatus.CONFLICT;
             case "UC002" -> HttpStatus.NOT_FOUND;
-            case "UC003", "UC004", "UC005", "UC006", "UC007", "UC008", "23514", "23503", "23505" -> HttpStatus.BAD_REQUEST;
-            default -> null;
+            case "23514", "23503", "23505" -> HttpStatus.BAD_REQUEST;
+            // Every other UC code (UC003.., UC009 carrier guard, new guards such as ndov#192's
+            // mixed-mode check) is a curator-facing refusal: show its message instead of a 500.
+            default -> state.startsWith("UC") ? HttpStatus.BAD_REQUEST : null;
         };
         if (status == null) {
             return null;
