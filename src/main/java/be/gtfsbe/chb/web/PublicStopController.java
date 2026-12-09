@@ -16,6 +16,7 @@ import be.gtfsbe.chb.dto.LocationSuspect;
 import be.gtfsbe.chb.dto.MultimodeQuay;
 import be.gtfsbe.chb.dto.StreetViewWorklistItem;
 import be.gtfsbe.chb.dto.NameIssue;
+import be.gtfsbe.chb.dto.NlChbLink;
 import be.gtfsbe.chb.dto.ReviewStats;
 import be.gtfsbe.chb.dto.StopDetail;
 import be.gtfsbe.chb.dto.StopHistoryEntry;
@@ -118,6 +119,12 @@ public class PublicStopController {
         boolean curator = auth != null && auth.getAuthorities().stream()
             .anyMatch(a -> SecurityConfig.CURATOR_AUTHORITY.equals(a.getAuthority()));
         return localities.find(id, !localities.isStopPlace(id), curator);
+    }
+
+    /** NL CHB-koppeling (ndov V225, chb#35) van de quay of van de quays van de StopPlace; leeg = niet van toepassing. */
+    @GetMapping("/api/stops/{id}/nl-chb")
+    public List<NlChbLink> nlChb(@PathVariable long id) {
+        return repository.findNlChbLinks(id);
     }
 
     @GetMapping("/api/stops/{id}/history")
@@ -237,6 +244,11 @@ public class PublicStopController {
     @GetMapping("/api/review/identifier-conflicts")
     public List<IdentifierConflict> identifierConflicts() {
         return repository.findIdentifierConflicts();
+    }
+
+    @GetMapping("/api/review/nl-chb")
+    public List<NlChbLink> nlChbLinks() {
+        return repository.findAllNlChbLinks();
     }
 
     @GetMapping("/api/review/places/{code}")

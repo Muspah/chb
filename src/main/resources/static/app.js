@@ -917,8 +917,10 @@ async function selectStop(id) {
     : Promise.resolve(null);
   // Plaats apart (ndov V220): een leesfout komt als readError in het blok, een HTTP-fout ook, nooit stil "geen plaats".
   const localityPromise = apiFetch("/api/stops/" + id + "/locality").catch((e) => ({ readError: e.message }));
+  const nlChbPromise = apiFetch("/api/stops/" + id + "/nl-chb").catch((e) => ({ readError: e.message }));
   const detail = await apiFetch("/api/stops/" + id);
   detail.localityInfo = await localityPromise;
+  detail.nlChb = await nlChbPromise;
   if (!wasVisible && detail.lat != null && detail.lon != null) {
     // Niet op de kaart (zie panTo) — pan rechtstreeks op de net opgehaalde coördinaten.
     state.map.easeTo({ center: [detail.lon, detail.lat], zoom: Math.max(state.map.getZoom(), mapZoom(DETAIL_ZOOM)) });
@@ -1083,6 +1085,7 @@ function renderPanel(detail, history) {
     ${monomodalModeGap(detail) ? `<p class="error-text">${escapeHtml(t("panel.monomodalNoMode"))} <a href="#" id="mode-mismatch-link">${escapeHtml(t("toolbar.modeMismatches"))}</a></p>` : ""}
     ${detail.kind === "general" && detail.transportMode && !detail.otherTransportModes?.length ? `<p class="error-text">${escapeHtml(t("panel.generalSingleMode"))} ${helpLink("general")}</p>` : ""}
     ${renderLocalitySection(detail)}
+    ${renderNlChbSection(detail)}
     <dl>
       ${detail.attributes._resolved_address ? `<dt>${escapeHtml(t("panel.address"))}</dt><dd>${escapeHtml(detail.attributes._resolved_address)}</dd>` : ""}
       <dt>${escapeHtml(t("panel.transportMode"))}</dt><dd>${escapeHtml(modesText(detail))}</dd>
@@ -1130,6 +1133,10 @@ function renderPanel(detail, history) {
 
   content.innerHTML = html;
   wirePanelActions(detail);
+  content.querySelectorAll(".nl-chb-quay").forEach((a) => a.addEventListener("click", (event) => {
+    event.preventDefault();
+    selectStop(Number(a.dataset.id));
+  }));
   showCameraSuggestion(detail);
 }
 
@@ -1339,6 +1346,44 @@ function renderLocalitySection(detail) {
     return `<section class="locality"><p class="error-text">${escapeHtml(t("locality.readError", { error: info.readError }))}</p></section>`;
   }
   return detail.isQuay ? renderQuayLocality(detail, info) : renderStopPlaceLocality(detail, info);
+}
+
+// NL CHB-koppeling (ndov V225, chb.nl_chb_link): state en wat ze aanstuurt, alleen bij quays met een nl_quay-koppeling
+// of op Nederlands grondgebied. Zelfde kleuren op de kaart (overzicht, "Toon op kaart").
+const NL_STATE_COLOR = { active: "#1f8a53", lapsed: "#c82828", ambiguous: "#7a3fb8", missing: "#e8590c" };
+const NL_STATE_CLASS = { active: "loc-ok", lapsed: "loc-bad", ambiguous: "loc-bad", missing: "loc-warn" };
+
+function nlChbBadge(row) {
+  const uses = row.uses.length ? row.uses.map((u) => t("nlChb.uses." + u)).join(" + ") : t("nlChb.usesNone");
+  return `<span class="badge loc-reason ${NL_STATE_CLASS[row.state] ?? ""}" title="${escapeHtml(t("nlChb.stateHint." + row.state))}">${escapeHtml(t("nlChb.badge", { state: t("nlChb.state." + row.state), uses }))}</span>`;
+}
+
+function renderNlChbSection(detail) {
+  const rows = detail.nlChb;
+  if (rows?.readError) return `<section class="nl-chb"><p class="error-text">${escapeHtml(t("nlChb.readError", { error: rows.readError }))}</p></section>`;
+  if (!rows?.length) return "";
+  if (!detail.isQuay) {
+    return `<section class="nl-chb"><ul class="loc-list">${rows.map((r) => `
+      <li><a href="#" class="nl-chb-quay" data-id="${r.quayId}">${escapeHtml(r.quayName)}</a> ${nlChbBadge(r)}</li>`).join("")}</ul></section>`;
+  }
+  const r = rows[0];
+  const row = (label, value) => value == null || value === "" ? "" : `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd>`;
+  const link = r.state === "missing"
+    ? `<p class="hint-text">${escapeHtml(t("nlChb.missingHint"))}${r.served ? " " + escapeHtml(t("nlChb.served")) : ""}</p>`
+    : `<dl>
+        ${row(t("nlChb.quay"), r.nlQuayId ?? r.nlQuayCode)}
+        ${row(t("nlChb.name"), r.nlName)}
+        ${row(t("nlChb.status"), r.nlStatus)}
+        ${row(t("nlChb.distance"), r.distanceM != null ? t("nlChb.meters", { m: r.distanceM }) : null)}
+        ${row(t("nlChb.origin"), r.linkOrigin ? t("identifiers.origin." + r.linkOrigin) : null)}
+        ${r.links > 1 ? row(t("nlChb.links"), String(r.links)) : ""}
+      </dl>`;
+  const values = r.values.length ? `
+      <h4>${escapeHtml(t("nlChb.valuesHeading"))}</h4>
+      <table><tbody>${r.values.map((v) => `
+        <tr><td>${escapeHtml(v.key)}</td><td>${escapeHtml(v.value)}</td><td class="hint-text">nlchb${v.observedAt ? " · " + escapeHtml(v.observedAt) : ""}</td></tr>`).join("")}
+      </tbody></table>` : "";
+  return `<section class="nl-chb"><div class="badge-row">${nlChbBadge(r)}</div>${link}${values}</section>`;
 }
 
 // StopPlace: de plaats(en) van zijn quays; meer dan één deelgemeente expliciet als waarschuwing met de lijst.
@@ -2353,6 +2398,7 @@ function wireReport() {
   document.getElementById("btn-group-candidates").addEventListener("click", openGroupCandidatesDialog);
   document.getElementById("btn-rail-uic").addEventListener("click", openRailUicDialog);
   document.getElementById("btn-identifiers").addEventListener("click", openIdentifiersDialog);
+  document.getElementById("btn-nl-chb").addEventListener("click", () => guarded(openNlChbDialog));
   // Dicht bij een klik op een rapport of ernaast, en met Escape.
   const menu = document.getElementById("reports-menu");
   document.addEventListener("click", (event) => {
@@ -2965,17 +3011,19 @@ async function openMissingPlaceNamesDialog() {
 }
 
 // Quays van een werklijstrij op de kaart: omcirkeld en in beeld (de stippen staan al op de kaart, state.stopsById).
-function showQuayMarks(ids) {
-  const points = ids.map((id) => state.stopsById.get(id)).filter((p) => p && p.lon != null);
-  if (!points.length) return;
-  const data = { type: "FeatureCollection", features: points.map((p) => ({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [p.lon, p.lat] } })) };
+// colors: optioneel een kleur per id (NL CHB-overzicht: per state).
+function showQuayMarks(ids, colors = []) {
+  const marks = ids.map((id, i) => ({ p: state.stopsById.get(id), color: colors[i] })).filter(({ p }) => p && p.lon != null);
+  if (!marks.length) return;
+  const points = marks.map(({ p }) => p);
+  const data = { type: "FeatureCollection", features: marks.map(({ p, color }) => ({ type: "Feature", properties: { color }, geometry: { type: "Point", coordinates: [p.lon, p.lat] } })) };
   const source = state.map.getSource("quay-marks");
   if (source) {
     source.setData(data);
   } else {
     state.map.addSource("quay-marks", { type: "geojson", data });
     state.map.addLayer({ id: "quay-marks", type: "circle", source: "quay-marks",
-      paint: { "circle-radius": 11, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": "#a84a1f", "circle-stroke-width": 2.5 } });
+      paint: { "circle-radius": 11, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": ["coalesce", ["get", "color"], "#a84a1f"], "circle-stroke-width": 2.5 } });
   }
   state.map.fitBounds(ringBounds(points.map((p) => [p.lon, p.lat])), { padding: 80, maxZoom: mapZoom(DETAIL_ZOOM) });
 }
@@ -3119,6 +3167,77 @@ async function openLocalityPrefixDialog() {
     await load();
   }));
   await load();
+}
+
+// Overzicht NL CHB-koppelingen (ndov V225, ~2,7 s): bediende quays zonder koppeling en vervallen koppelingen bovenaan.
+// Koppelen gebeurt in de identifier-werklijst (chb#31, bron nlchb_ours).
+const nlChbView = { state: "", served: "", mode: "" };
+async function openNlChbDialog() {
+  const states = ["missing", "lapsed", "ambiguous", "active"];
+  showDialog(`
+    <h2>${escapeHtml(t("toolbar.nlChb"))}</h2>
+    <p class="hint-text">${escapeHtml(t("nlChb.hint"))}</p>
+    <div id="names-filters">
+      <select id="nl-state"><option value="">${escapeHtml(t("nlChb.allStates"))}</option>${states.map((s) => `<option value="${s}">${escapeHtml(t("nlChb.state." + s))}</option>`).join("")}</select>
+      <select id="nl-served"><option value="">${escapeHtml(t("nlChb.allServed"))}</option><option value="1">${escapeHtml(t("nlChb.servedOnly"))}</option><option value="0">${escapeHtml(t("nlChb.notServedOnly"))}</option></select>
+      <select id="nl-mode"><option value="">${escapeHtml(t("nlChb.allModes"))}</option></select>
+      <span id="nl-count" class="hint-text">${escapeHtml(t("common.loading"))}</span>
+    </div>
+    <ul id="names-list"></ul>
+    <button type="button" class="secondary" id="nl-more" hidden>${escapeHtml(t("report.loadMore"))}</button>
+    <div class="dialog-actions">
+      <button type="button" class="secondary" id="nl-map">${escapeHtml(t("place.showOnMap"))}</button>
+      <button type="button" class="secondary" id="nl-worklist">${escapeHtml(t("nlChb.toWorklist"))}</button>
+      <button type="button" class="secondary" id="nl-close">${escapeHtml(t("common.close"))}</button>
+    </div>
+  `);
+  document.getElementById("nl-close").addEventListener("click", closeDialog);
+  document.getElementById("nl-worklist").addEventListener("click", () => guarded(openIdentifiersDialog));
+  const rank = (r) => r.state === "missing" && r.served ? 0 : r.state === "lapsed" ? 1 : r.state === "ambiguous" ? 2 : r.state === "missing" ? 3 : 4;
+  const rows = (await apiFetch("/api/review/nl-chb")).sort((a, b) => rank(a) - rank(b));
+  const select = (id) => document.getElementById(id);
+  if (!select("nl-count")) return;
+  const modes = [...new Set(rows.map((r) => r.transportMode).filter(Boolean))].sort();
+  select("nl-mode").insertAdjacentHTML("beforeend", modes.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join(""));
+  let shown = 100;
+  const filtered = () => rows.filter((r) => (!nlChbView.state || r.state === nlChbView.state)
+    && (!nlChbView.served || r.served === (nlChbView.served === "1")) && (!nlChbView.mode || r.transportMode === nlChbView.mode));
+
+  function render() {
+    const list = select("names-list");
+    const rowsNow = filtered();
+    const perState = states.map((s) => [s, rowsNow.filter((r) => r.state === s).length]).filter(([, n]) => n);
+    select("nl-count").innerHTML = escapeHtml(t("nlChb.count", { n: rowsNow.length })) + perState.map(([s, n]) =>
+      ` · <span class="nl-dot" style="border-color:${NL_STATE_COLOR[s]}"></span>${escapeHtml(t("nlChb.state." + s))} ${n}`).join("");
+    list.innerHTML = rowsNow.length ? "" : `<li class="report-item">${escapeHtml(t("nlChb.none"))}</li>`;
+    for (const r of rowsNow.slice(0, shown)) {
+      const li = document.createElement("li");
+      li.className = "report-item";
+      li.innerHTML = `${escapeHtml(r.quayName)} ${nlChbBadge(r)} ${r.transportMode ? modeBadge(r.transportMode) : ""}
+        <span class="hint-text">· ${escapeHtml(t(r.served ? "nlChb.servedShort" : "nlChb.notServedShort"))}</span>
+        <div class="report-item-sub">${escapeHtml([r.nlName, r.nlQuayId ?? r.nlQuayCode, r.nlStatus !== "available" ? r.nlStatus : null,
+          r.distanceM != null ? t("nlChb.meters", { m: r.distanceM }) : null].filter(Boolean).join(" · "))}</div>`;
+      li.addEventListener("click", () => {
+        closeDialog();
+        selectStop(r.quayId);
+      });
+      list.appendChild(li);
+    }
+    select("nl-more").hidden = rowsNow.length <= shown;
+  }
+
+  for (const key of ["state", "served", "mode"]) {
+    const el = select("nl-" + key);
+    el.value = nlChbView[key];
+    el.addEventListener("change", () => { nlChbView[key] = el.value; shown = 100; render(); });
+  }
+  select("nl-more").addEventListener("click", () => { shown += 100; render(); });
+  select("nl-map").addEventListener("click", () => {
+    const rowsNow = filtered();
+    closeDialog();
+    showQuayMarks(rowsNow.map((r) => r.quayId), rowsNow.map((r) => NL_STATE_COLOR[r.state]));
+  });
+  render();
 }
 
 // chb.multimode_quay (ndov V145): hoort leeg te zijn. Blijft staan bij een vervoerder zonder splitsing

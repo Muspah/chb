@@ -1277,6 +1277,8 @@ button, input, select {
 .badge.loc-warn { background: rgba(235, 104, 52, 0.14); color: #a84a1f; }
 .badge.loc-muted { color: var(--ink-500); }
 .badge.loc-bad { background: rgba(200, 40, 40, 0.12); color: var(--danger-700); }
+.nl-dot { display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; border: 2.5px solid; margin-right: 0.2rem; vertical-align: middle; }
+#panel-content .nl-chb dl { margin-top: 0.4rem; }
 .badge-curated { background: rgba(107, 79, 187, 0.14); color: #54399c; font-size: 0.7rem; }
 #panel-content .locality .loc-place .icon-button { padding: 0.2rem; vertical-align: middle; }
 .missing-place form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-top: 0.3rem; }

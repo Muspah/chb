@@ -14,6 +14,7 @@ import be.gtfsbe.chb.dto.LocationSuspect;
 import be.gtfsbe.chb.dto.MultimodeQuay;
 import be.gtfsbe.chb.dto.StreetViewWorklistItem;
 import be.gtfsbe.chb.dto.NameIssue;
+import be.gtfsbe.chb.dto.NlChbLink;
 import be.gtfsbe.chb.dto.ReviewMismatch;
 import be.gtfsbe.chb.dto.RailUicWorklistItem;
 import be.gtfsbe.chb.dto.ReviewStats;
@@ -890,6 +891,41 @@ public class StopViewerRepository {
         return jdbcTemplate.query("SELECT scheme, value, object_ids, origins FROM chb.identifier_conflict ORDER BY scheme, value",
             (rs, rowNum) -> new IdentifierConflict(rs.getString("scheme"), rs.getString("value"), longArray(rs, "object_ids"),
                 textArray(rs, "origins")));
+    }
+
+    /**
+     * chb.nl_chb_link (ndov V225) voor een StopPlace (zijn quays) of een quay, met de nlchb-waarden per quay.
+     * De view kost ~0,15 s met een filter op quay_id/stop_id; zonder filter ~2,7 s.
+     */
+    public List<NlChbLink> findNlChbLinks(long id) {
+        List<NlChbLink> rows = jdbcTemplate.query("SELECT * FROM chb.nl_chb_link WHERE quay_id = ? OR stop_id = ? ORDER BY quay_name, quay_id",
+            this::nlChbLink, id, id);
+        if (rows.isEmpty()) {
+            return rows;
+        }
+        Map<Long, List<NlChbLink.Value>> values = new HashMap<>();
+        jdbcTemplate.query("""
+            SELECT element_id, key, coalesce(value_bool::text, value_num::text, value_text, array_to_string(value_list, ', '),
+                   value_interval::text) AS value, observed_at
+            FROM chb.element_property WHERE source = 'nlchb' AND element_id = ANY (?) ORDER BY key
+            """, (ResultSet rs) -> {
+                values.computeIfAbsent(rs.getLong("element_id"), k -> new ArrayList<>()).add(new NlChbLink.Value(
+                    rs.getString("key"), rs.getString("value"), rs.getObject("observed_at", java.time.LocalDate.class)));
+            }, (Object) rows.stream().map(NlChbLink::quayId).toArray(Long[]::new));
+        return rows.stream().map(r -> r.withValues(values.getOrDefault(r.quayId(), List.of()))).toList();
+    }
+
+    /** Het hele overzicht (~450 rijen, ~2,7 s); filteren en sorteren doet de browser. */
+    public List<NlChbLink> findAllNlChbLinks() {
+        return jdbcTemplate.query("SELECT * FROM chb.nl_chb_link ORDER BY quay_name, quay_id", this::nlChbLink);
+    }
+
+    private NlChbLink nlChbLink(ResultSet rs, int rowNum) throws SQLException {
+        return new NlChbLink(rs.getLong("quay_id"), rs.getLong("stop_id"), rs.getString("quay_name"), rs.getString("transport_mode"),
+            rs.getBoolean("served"), rs.getBoolean("on_nl_soil"), rs.getString("state"), textArray(rs, "uses"),
+            textArray(rs, "nlchb_keys"), rs.getLong("links"), rs.getString("nl_quay_code"), rs.getString("link_origin"),
+            rs.getString("nl_quay_id"), rs.getString("nl_stop_place_id"), rs.getString("nl_country"), rs.getString("nl_status"),
+            rs.getString("nl_name"), rs.getBigDecimal("distance_m"), List.of());
     }
 
     private static List<Long> longArray(ResultSet rs, String column) throws SQLException {
