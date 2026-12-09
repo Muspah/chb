@@ -867,17 +867,27 @@ public class StopViewerRepository {
                 rs.getString("description")));
     }
 
-    /** chb.identifier_worklist (ndov V193, chb#31), plus de soort van de suggestie (een quay-suggestie: die van zijn StopPlace). */
+    /**
+     * chb.identifier_worklist (ndov V193, chb#31), plus de soort van de suggestie (een quay-suggestie: die van zijn StopPlace).
+     * Eén rij per scheme:value (chb#33: nl_quay komt van nlnetex én nlchb): source = alle bronnen, de rest van de bron
+     * met de dichtstbijzijnde suggestie.
+     */
     public List<IdentifierWorklistItem> findIdentifierWorklist() {
         String sql = """
-            SELECT w.scheme, w.value, w.source, w.name, w.lat::float8 AS lat, w.lon::float8 AS lon, w.last_requested_at, w.suggested_id, w.suggested_name,
-                   coalesce(s.stop_type, qs.stop_type) AS stop_type, coalesce(s.transport_mode, q.transport_mode) AS transport_mode,
-                   w.suggested_is_wrapper, w.suggested_distance_m::bigint AS suggested_distance_m
-            FROM chb.identifier_worklist w
-            LEFT JOIN chb.stop s ON s.id = w.suggested_id
-            LEFT JOIN chb.quay q ON q.id = w.suggested_id
-            LEFT JOIN chb.stop qs ON qs.id = q.stop_id
-            ORDER BY w.scheme, w.name, w.value, w.source
+            SELECT * FROM (
+                SELECT DISTINCT ON (w.scheme, w.value) w.scheme, w.value,
+                       string_agg(w.source, ', ') OVER (PARTITION BY w.scheme, w.value ORDER BY w.source
+                           ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS source,
+                       w.name, w.lat::float8 AS lat, w.lon::float8 AS lon, w.last_requested_at, w.suggested_id, w.suggested_name,
+                       coalesce(s.stop_type, qs.stop_type) AS stop_type, coalesce(s.transport_mode, q.transport_mode) AS transport_mode,
+                       w.suggested_is_wrapper, w.suggested_distance_m::bigint AS suggested_distance_m
+                FROM chb.identifier_worklist w
+                LEFT JOIN chb.stop s ON s.id = w.suggested_id
+                LEFT JOIN chb.quay q ON q.id = w.suggested_id
+                LEFT JOIN chb.stop qs ON qs.id = q.stop_id
+                ORDER BY w.scheme, w.value, w.suggested_distance_m NULLS LAST, w.source
+            ) x
+            ORDER BY scheme, name, value
             """;
         return jdbcTemplate.query(sql, (rs, rowNum) -> new IdentifierWorklistItem(rs.getString("scheme"), rs.getString("value"),
             rs.getString("source"), rs.getString("name"), rs.getObject("lat", Double.class), rs.getObject("lon", Double.class),
