@@ -15,6 +15,7 @@ import be.gtfsbe.chb.dto.LocationSuspect;
 import be.gtfsbe.chb.dto.MultimodeQuay;
 import be.gtfsbe.chb.dto.StreetViewWorklistItem;
 import be.gtfsbe.chb.dto.NameIssue;
+import be.gtfsbe.chb.dto.ExportHiddenItem;
 import be.gtfsbe.chb.dto.NlChbLink;
 import be.gtfsbe.chb.dto.QuayLine;
 import be.gtfsbe.chb.dto.ReviewMismatch;
@@ -947,6 +948,12 @@ public class StopViewerRepository {
             rs.getString("transport_mode"), rs.getString("destination"), rs.getString("destination_from"),
             rs.getBoolean("terminates_here"), rs.getLong("trips"), rs.getObject("first_date", java.time.LocalDate.class),
             rs.getObject("last_date", java.time.LocalDate.class)), quayId);
+    }
+
+    /** chb.export_hidden_worklist (ndov V233, chb#38): gemarkeerde quays en kandidaten op naam, met ritten; ~0,16 s. */
+    public List<ExportHiddenItem> findExportHiddenWorklist() {
+        return jdbcTemplate.query("SELECT * FROM chb.export_hidden_worklist()", (rs, rowNum) -> new ExportHiddenItem(
+            rs.getLong("quay_id"), rs.getLong("stop_id"), rs.getString("name"), rs.getString("reason"), rs.getLong("trips")));
     }
 
     private static List<Long> longArray(ResultSet rs, String column) throws SQLException {

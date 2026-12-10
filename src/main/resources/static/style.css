@@ -1280,6 +1280,9 @@ button, input, select {
 .nl-dot { display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; border: 2.5px solid; margin-right: 0.2rem; vertical-align: middle; }
 #panel-content .nl-chb dl { margin-top: 0.4rem; }
 #panel-content .quay-lines table { width: 100%; font-size: 0.85rem; }
+#panel-content .export-hidden { margin: 0.5rem 0; }
+#panel-content .export-hidden-form { display: flex; gap: 0.4rem; margin-top: 0.4rem; }
+#panel-content .export-hidden-form input { flex: 1; }
 #panel-content .quay-lines td, #panel-content .quay-lines th { vertical-align: top; text-align: left; padding: 0.1rem 0.3rem; }
 .badge-curated { background: rgba(107, 79, 187, 0.14); color: #54399c; font-size: 0.7rem; }
 #panel-content .locality .loc-place .icon-button { padding: 0.2rem; vertical-align: middle; }

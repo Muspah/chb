@@ -54,6 +54,15 @@ of "loopt binnenkort af" (binnen 28 dagen) wijst op een tijdelijke halte. Een sc
 de bron maar is de naam van de laatste halte; "eindpunt" betekent dat de ritten hier eindigen. Geen lijnen = geen dienst
 in de huidige dienstregelingsdata.
 
+### Verbergen uit export
+
+Operator-interne quays (De Lijn-dummies, nog niet bediende "(Netplan)"-haltes, in- en uitritten van stelplaatsen)
+kun je uit het gepubliceerde stopregister halen: "Verbergen uit export…" in het paneel, met een verplichte reden
+(attribuut `export_hidden`, ndov V231). Op een StopPlace verberg je zo al zijn quays. Een quay verdwijnt alleen
+zolang geen rit hem bedient: een bediende quay blijft altijd in de export, en het paneel zegt dan "markering
+inactief". De werklijst "Verbergen uit export" onder Rapporten toont de gemarkeerde quays en de kandidaten op naam,
+met het aantal ritten (ndov V233).
+
 ### Attributen
 
 Losse sleutels en waarden onder het formulier, voor vrije sleutels. Type, code en ouder horen in het

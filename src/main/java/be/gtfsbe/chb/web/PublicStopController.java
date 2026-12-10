@@ -17,6 +17,7 @@ import be.gtfsbe.chb.dto.LocationSuspect;
 import be.gtfsbe.chb.dto.MultimodeQuay;
 import be.gtfsbe.chb.dto.StreetViewWorklistItem;
 import be.gtfsbe.chb.dto.NameIssue;
+import be.gtfsbe.chb.dto.ExportHiddenItem;
 import be.gtfsbe.chb.dto.NlChbLink;
 import be.gtfsbe.chb.dto.QuayLine;
 import be.gtfsbe.chb.dto.ReviewStats;
@@ -255,6 +256,11 @@ public class PublicStopController {
     @GetMapping("/api/review/identifier-conflicts")
     public List<IdentifierConflict> identifierConflicts() {
         return repository.findIdentifierConflicts();
+    }
+
+    @GetMapping("/api/review/export-hidden")
+    public List<ExportHiddenItem> exportHidden() {
+        return repository.findExportHiddenWorklist();
     }
 
     @GetMapping("/api/review/nl-chb")

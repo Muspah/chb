@@ -1089,6 +1089,7 @@ function renderPanel(detail, history) {
     ${renderLocalitySection(detail)}
     ${renderNlChbSection(detail)}
     ${renderLinesSection(detail)}
+    ${renderExportHiddenSection(detail)}
     <dl>
       ${detail.attributes._resolved_address ? `<dt>${escapeHtml(t("panel.address"))}</dt><dd>${escapeHtml(detail.attributes._resolved_address)}</dd>` : ""}
       <dt>${escapeHtml(t("panel.transportMode"))}</dt><dd>${escapeHtml(modesText(detail))}</dd>
@@ -1140,6 +1141,7 @@ function renderPanel(detail, history) {
     event.preventDefault();
     selectStop(Number(a.dataset.id));
   }));
+  wireExportHidden(detail);
   showCameraSuggestion(detail);
 }
 
@@ -1429,6 +1431,150 @@ function renderLinesSection(detail) {
       </tr>`).join("")}
     </tbody></table>
   </section>`;
+}
+
+// Verbergen uit de export (ndov V231 attribuut export_hidden, chb#38): alleen ongebruikte quays verdwijnen uit de
+// export; een bediende quay blijft er altijd in, de markering heeft dan geen effect (eigenaar 2026-12-10).
+function quayTrips(detail) {
+  return Array.isArray(detail.lines) ? detail.lines.reduce((n, r) => n + r.trips, 0) : null;
+}
+
+function exportHiddenSuggestion(name) {
+  const n = (name ?? "").toLowerCase();
+  if (n.includes("netplan")) return t("exportHidden.reason.netplan");
+  if (/pull-?(in|out)|inrij|uitrij/.test(n)) return t("exportHidden.reason.depot");
+  if (n.includes("dummy")) return t("exportHidden.reason.dummy");
+  return "";
+}
+
+function exportHiddenForm(suggestion) {
+  return `<form class="export-hidden-form" hidden>
+      <input type="text" name="reason" required maxlength="200" value="${escapeHtml(suggestion)}" placeholder="${escapeHtml(t("exportHidden.reasonPlaceholder"))}">
+      <button type="submit">${escapeHtml(t("exportHidden.hide"))}</button>
+    </form>`;
+}
+
+function renderExportHiddenSection(detail) {
+  const curator = state.me?.curator;
+  if (detail.isQuay) {
+    const reason = detail.attributes.export_hidden;
+    const trips = quayTrips(detail);
+    if (!reason && !curator) return "";
+    const servedNote = trips > 0 ? `<p class="${reason ? "error-text" : "hint-text"}">${escapeHtml(t(reason ? "exportHidden.inactive" : "exportHidden.servedHint", { n: trips }))}</p>` : "";
+    if (reason) {
+      return `<section class="export-hidden"><span class="badge loc-reason loc-warn">${escapeHtml(t("exportHidden.badge", { reason }))}</span>
+        ${servedNote}
+        ${curator ? `<button type="button" class="secondary" id="export-unhide">${escapeHtml(t("exportHidden.unhide"))}</button>` : ""}</section>`;
+    }
+    return `<section class="export-hidden">
+      <button type="button" class="secondary export-hidden-toggle">${escapeHtml(t("exportHidden.hideEllipsis"))}</button>
+      ${exportHiddenForm(exportHiddenSuggestion(detail.displayName ?? detail.name))}
+      ${servedNote}</section>`;
+  }
+  const quays = detail.children.filter((c) => c.isQuay);
+  if (!curator || !quays.length) return "";
+  return `<section class="export-hidden">
+    <button type="button" class="secondary export-hidden-toggle">${escapeHtml(t("exportHidden.hideAllEllipsis", { n: quays.length }))}</button>
+    ${exportHiddenForm(exportHiddenSuggestion(detail.displayName ?? detail.name))}
+    <p class="hint-text">${escapeHtml(t("exportHidden.allHint"))}</p></section>`;
+}
+
+function wireExportHidden(detail) {
+  const section = document.querySelector("#panel-content .export-hidden");
+  if (!section) return;
+  section.querySelector(".export-hidden-toggle")?.addEventListener("click", () => {
+    section.querySelector(".export-hidden-form").hidden = false;
+    section.querySelector(".export-hidden-form input").focus();
+  });
+  section.querySelector(".export-hidden-form")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const reason = event.target.reason.value.trim();
+    if (!reason) return;
+    const ids = detail.isQuay ? [detail.id] : detail.children.filter((c) => c.isQuay).map((c) => c.id);
+    guarded(async () => {
+      for (const id of ids) {
+        await apiFetch("/api/stops/" + id + "/attributes/export_hidden", { method: "PUT", body: JSON.stringify({ value: reason }) });
+      }
+      await selectStop(detail.id);
+    });
+  });
+  document.getElementById("export-unhide")?.addEventListener("click", () => guarded(async () => {
+    await apiFetch("/api/stops/" + detail.id + "/attributes/export_hidden", { method: "DELETE" });
+    await selectStop(detail.id);
+  }));
+}
+
+// Werklijst (ndov V233, ~0,16 s): gemarkeerde quays eerst, dan kandidaten op naam; bediende quays apart gemarkeerd.
+const exportHiddenView = { filter: "candidates" };
+async function openExportHiddenDialog() {
+  const filters = ["candidates", "marked", "inactive", "all"];
+  showDialog(`
+    <h2>${escapeHtml(t("toolbar.exportHidden"))}</h2>
+    <p class="hint-text">${escapeHtml(t("exportHidden.dialogHint"))}</p>
+    <div id="names-filters">
+      <select id="eh-filter">${filters.map((f) => `<option value="${f}"${f === exportHiddenView.filter ? " selected" : ""}>${escapeHtml(t("exportHidden.filter." + f))}</option>`).join("")}</select>
+      <span id="eh-count" class="hint-text">${escapeHtml(t("common.loading"))}</span>
+    </div>
+    <ul id="names-list"></ul>
+    <div class="dialog-actions">
+      <button type="button" class="secondary" id="eh-map">${escapeHtml(t("place.showOnMap"))}</button>
+      <button type="button" class="secondary" id="eh-close">${escapeHtml(t("common.close"))}</button>
+    </div>
+  `);
+  document.getElementById("eh-close").addEventListener("click", closeDialog);
+  let rows = [];
+  const filtered = () => rows.filter((r) => exportHiddenView.filter === "all"
+    || (exportHiddenView.filter === "candidates" && !r.reason)
+    || (exportHiddenView.filter === "marked" && r.reason)
+    || (exportHiddenView.filter === "inactive" && r.reason && r.trips > 0));
+
+  function render() {
+    const list = document.getElementById("names-list");
+    if (!list) return;
+    const now = filtered();
+    document.getElementById("eh-count").textContent = t("exportHidden.count", { n: now.length });
+    list.innerHTML = now.map((r) => `
+      <li data-id="${r.quayId}">
+        <a href="#" class="eh-open">${escapeHtml(r.name)}</a>
+        ${r.trips > 0 ? `<span class="badge loc-reason loc-bad">${escapeHtml(t("exportHidden.served", { n: r.trips }))}</span>` : `<span class="badge loc-reason loc-ok">${escapeHtml(t("exportHidden.unserved"))}</span>`}
+        ${r.reason
+          ? `<span class="hint-text">${escapeHtml(r.reason)}</span> <button type="button" class="secondary eh-unhide">${escapeHtml(t("exportHidden.unhide"))}</button>`
+          : `<input type="text" class="eh-reason" maxlength="200" value="${escapeHtml(exportHiddenSuggestion(r.name))}" placeholder="${escapeHtml(t("exportHidden.reasonPlaceholder"))}"> <button type="button" class="eh-hide">${escapeHtml(t("exportHidden.hide"))}</button>`}
+      </li>`).join("");
+  }
+
+  async function load() {
+    rows = await apiFetch("/api/review/export-hidden");
+    render();
+  }
+
+  document.getElementById("eh-filter").addEventListener("change", (event) => {
+    exportHiddenView.filter = event.target.value;
+    render();
+  });
+  document.getElementById("eh-map").addEventListener("click", () => showQuayMarks(filtered().map((r) => r.quayId)));
+  document.getElementById("names-list").addEventListener("click", (event) => {
+    const li = event.target.closest("li[data-id]");
+    if (!li) return;
+    const id = Number(li.dataset.id);
+    if (event.target.classList.contains("eh-open")) {
+      event.preventDefault();
+      selectStop(id);
+    } else if (event.target.classList.contains("eh-hide")) {
+      const reason = li.querySelector(".eh-reason").value.trim();
+      if (!reason) { li.querySelector(".eh-reason").focus(); return; }
+      guarded(async () => {
+        await apiFetch("/api/stops/" + id + "/attributes/export_hidden", { method: "PUT", body: JSON.stringify({ value: reason }) });
+        await load();
+      });
+    } else if (event.target.classList.contains("eh-unhide")) {
+      guarded(async () => {
+        await apiFetch("/api/stops/" + id + "/attributes/export_hidden", { method: "DELETE" });
+        await load();
+      });
+    }
+  });
+  await load();
 }
 
 // StopPlace: de plaats(en) van zijn quays; meer dan één deelgemeente expliciet als waarschuwing met de lijst.
@@ -2444,6 +2590,7 @@ function wireReport() {
   document.getElementById("btn-rail-uic").addEventListener("click", openRailUicDialog);
   document.getElementById("btn-identifiers").addEventListener("click", openIdentifiersDialog);
   document.getElementById("btn-nl-chb").addEventListener("click", () => guarded(openNlChbDialog));
+  document.getElementById("btn-export-hidden").addEventListener("click", () => guarded(openExportHiddenDialog));
   document.getElementById("btn-epiap").addEventListener("click", () => guarded(openEpiapDialog));
   // Dicht bij een klik op een rapport of ernaast, en met Escape.
   const menu = document.getElementById("reports-menu");
