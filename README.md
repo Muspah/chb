@@ -46,6 +46,14 @@ quay toont de camera als gestippelde stip op de kaart; dat is een suggestie, ver
 verplaatsen". "Richten" vraagt de
 serverinstelling `chb.google-maps-key` (Maps Embed + JavaScript API, beperkt tot het domein).
 
+### Lijnen
+
+Het paneel van een quay toont welke lijnen hem bedienen, met bestemming, aantal ritten en de periode waarin ze rijden
+(`chb.quay_lines`, ndov V232). Bovenaan staat de periode van de quay als geheel; "korte periode" (minder dan 14 dagen)
+of "loopt binnenkort af" (binnen 28 dagen) wijst op een tijdelijke halte. Een schuingedrukte bestemming komt niet uit
+de bron maar is de naam van de laatste halte; "eindpunt" betekent dat de ritten hier eindigen. Geen lijnen = geen dienst
+in de huidige dienstregelingsdata.
+
 ### Attributen
 
 Losse sleutels en waarden onder het formulier, voor vrije sleutels. Type, code en ouder horen in het

@@ -18,6 +18,7 @@ import be.gtfsbe.chb.dto.MultimodeQuay;
 import be.gtfsbe.chb.dto.StreetViewWorklistItem;
 import be.gtfsbe.chb.dto.NameIssue;
 import be.gtfsbe.chb.dto.NlChbLink;
+import be.gtfsbe.chb.dto.QuayLine;
 import be.gtfsbe.chb.dto.ReviewStats;
 import be.gtfsbe.chb.dto.StopDetail;
 import be.gtfsbe.chb.dto.StopHistoryEntry;
@@ -126,6 +127,15 @@ public class PublicStopController {
     @GetMapping("/api/stops/{id}/nl-chb")
     public List<NlChbLink> nlChb(@PathVariable long id) {
         return repository.findNlChbLinks(id);
+    }
+
+    /** Lijnen die de quay bedienen, met bestemming en rijperiode (ndov V232, chb#39); een StopPlace: leeg. */
+    @GetMapping("/api/stops/{id}/lines")
+    public List<QuayLine> lines(@PathVariable long id) {
+        if (!repository.exists(id)) {
+            throw new StopNotFoundException(id);
+        }
+        return localities.isStopPlace(id) ? List.of() : repository.findQuayLines(id);
     }
 
     @GetMapping("/api/stops/{id}/history")

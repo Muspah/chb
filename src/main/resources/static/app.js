@@ -918,9 +918,11 @@ async function selectStop(id) {
   // Plaats apart (ndov V220): een leesfout komt als readError in het blok, een HTTP-fout ook, nooit stil "geen plaats".
   const localityPromise = apiFetch("/api/stops/" + id + "/locality").catch((e) => ({ readError: e.message }));
   const nlChbPromise = apiFetch("/api/stops/" + id + "/nl-chb").catch((e) => ({ readError: e.message }));
+  const linesPromise = apiFetch("/api/stops/" + id + "/lines").catch((e) => ({ readError: e.message }));
   const detail = await apiFetch("/api/stops/" + id);
   detail.localityInfo = await localityPromise;
   detail.nlChb = await nlChbPromise;
+  detail.lines = await linesPromise;
   if (!wasVisible && detail.lat != null && detail.lon != null) {
     // Niet op de kaart (zie panTo) — pan rechtstreeks op de net opgehaalde coördinaten.
     state.map.easeTo({ center: [detail.lon, detail.lat], zoom: Math.max(state.map.getZoom(), mapZoom(DETAIL_ZOOM)) });
@@ -1086,6 +1088,7 @@ function renderPanel(detail, history) {
     ${detail.kind === "general" && detail.transportMode && !detail.otherTransportModes?.length ? `<p class="error-text">${escapeHtml(t("panel.generalSingleMode"))} ${helpLink("general")}</p>` : ""}
     ${renderLocalitySection(detail)}
     ${renderNlChbSection(detail)}
+    ${renderLinesSection(detail)}
     <dl>
       ${detail.attributes._resolved_address ? `<dt>${escapeHtml(t("panel.address"))}</dt><dd>${escapeHtml(detail.attributes._resolved_address)}</dd>` : ""}
       <dt>${escapeHtml(t("panel.transportMode"))}</dt><dd>${escapeHtml(modesText(detail))}</dd>
@@ -1384,6 +1387,48 @@ function renderNlChbSection(detail) {
         <tr><td>${escapeHtml(v.key)}</td><td>${escapeHtml(v.value)}</td><td class="hint-text">nlchb${v.observedAt ? " · " + escapeHtml(v.observedAt) : ""}</td></tr>`).join("")}
       </tbody></table>` : "";
   return `<section class="nl-chb"><div class="badge-row">${nlChbBadge(r)}</div>${link}${values}</section>`;
+}
+
+// Lijnen van een quay (ndov V232 chb.quay_lines, chb#39): bovenaan de rijperiode van de quay, gemarkeerd als ze
+// kort is of binnenkort afloopt (tijdelijke halte?), daaronder per lijn + bestemming de ritten en de periode.
+const LINES_SHORT_DAYS = 14;
+const LINES_ENDS_SOON_DAYS = 28;
+
+function isoDaysBetween(a, b) {
+  return Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+}
+
+function linesPeriod(first, last) {
+  if (!first) return t("lines.noDays");
+  return first === last ? first : t("lines.period", { from: first, to: last });
+}
+
+function renderLinesSection(detail) {
+  if (!detail.isQuay) return "";
+  const rows = detail.lines;
+  if (rows?.readError) return `<section class="quay-lines"><p class="error-text">${escapeHtml(t("lines.readError", { error: rows.readError }))}</p></section>`;
+  if (!rows?.length) return `<section class="quay-lines"><h4>${escapeHtml(t("lines.heading"))}</h4><p class="hint-text">${escapeHtml(t("lines.none"))}</p></section>`;
+  const dated = rows.filter((r) => r.firstDate);
+  const first = dated.map((r) => r.firstDate).sort()[0];
+  const last = dated.map((r) => r.lastDate).sort().at(-1);
+  const today = new Date().toISOString().slice(0, 10);
+  const short = first && isoDaysBetween(first, last) < LINES_SHORT_DAYS;
+  const endsSoon = last && isoDaysBetween(today, last) <= LINES_ENDS_SOON_DAYS;
+  const trips = rows.reduce((n, r) => n + r.trips, 0);
+  const badge = short || endsSoon
+    ? `<span class="badge loc-reason loc-warn" title="${escapeHtml(t("lines.temporaryHint"))}">${escapeHtml(t(short ? "lines.short" : "lines.endsSoon"))}</span>` : "";
+  return `<section class="quay-lines">
+    <h4>${escapeHtml(t("lines.heading"))}</h4>
+    <p>${escapeHtml(t("lines.summary", { trips, period: linesPeriod(first, last) }))} ${badge}</p>
+    <table><thead><tr><th>${escapeHtml(t("lines.line"))}</th><th>${escapeHtml(t("lines.destination"))}</th><th>${escapeHtml(t("lines.trips"))}</th><th>${escapeHtml(t("lines.served"))}</th></tr></thead><tbody>${rows.map((r) => `
+      <tr>
+        <td title="${escapeHtml([r.sourceSchema, r.transportMode].filter(Boolean).join(" · "))}"><strong>${escapeHtml(r.publicCode ?? "")}</strong> ${escapeHtml(r.lineName ?? "")}</td>
+        <td>${r.destinationFrom === "last_stop" ? `<em title="${escapeHtml(t("lines.lastStopHint"))}">${escapeHtml(r.destination ?? "")}</em>` : escapeHtml(r.destination ?? "")}${r.terminatesHere ? ` <span class="badge" title="${escapeHtml(t("lines.terminusHint"))}">${escapeHtml(t("lines.terminus"))}</span>` : ""}</td>
+        <td>${r.trips}</td>
+        <td>${escapeHtml(linesPeriod(r.firstDate, r.lastDate))}</td>
+      </tr>`).join("")}
+    </tbody></table>
+  </section>`;
 }
 
 // StopPlace: de plaats(en) van zijn quays; meer dan één deelgemeente expliciet als waarschuwing met de lijst.

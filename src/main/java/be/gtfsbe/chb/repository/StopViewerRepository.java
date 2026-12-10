@@ -16,6 +16,7 @@ import be.gtfsbe.chb.dto.MultimodeQuay;
 import be.gtfsbe.chb.dto.StreetViewWorklistItem;
 import be.gtfsbe.chb.dto.NameIssue;
 import be.gtfsbe.chb.dto.NlChbLink;
+import be.gtfsbe.chb.dto.QuayLine;
 import be.gtfsbe.chb.dto.ReviewMismatch;
 import be.gtfsbe.chb.dto.RailUicWorklistItem;
 import be.gtfsbe.chb.dto.ReviewStats;
@@ -937,6 +938,15 @@ public class StopViewerRepository {
             textArray(rs, "nlchb_keys"), rs.getLong("links"), rs.getString("nl_quay_code"), rs.getString("link_origin"),
             rs.getString("nl_quay_id"), rs.getString("nl_stop_place_id"), rs.getString("nl_country"), rs.getString("nl_status"),
             rs.getString("nl_name"), rs.getBigDecimal("distance_m"), List.of());
+    }
+
+    /** chb.quay_lines (ndov V232, chb#39): lijnen, bestemmingen en rijperiode van een quay; ~30 ms voor de drukste quay. */
+    public List<QuayLine> findQuayLines(long quayId) {
+        return jdbcTemplate.query("SELECT * FROM chb.quay_lines(?)", (rs, rowNum) -> new QuayLine(
+            rs.getLong("line_id"), rs.getString("source_schema"), rs.getString("public_code"), rs.getString("line_name"),
+            rs.getString("transport_mode"), rs.getString("destination"), rs.getString("destination_from"),
+            rs.getBoolean("terminates_here"), rs.getLong("trips"), rs.getObject("first_date", java.time.LocalDate.class),
+            rs.getObject("last_date", java.time.LocalDate.class)), quayId);
     }
 
     private static List<Long> longArray(ResultSet rs, String column) throws SQLException {
