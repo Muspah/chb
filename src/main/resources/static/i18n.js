@@ -99,7 +99,7 @@ const translations = {
     "common.none": "(none)",
     "common.loading": "Loading…",
 
-    "search.placeholder": "Search by name or platform code…",
+    "search.placeholder": "Search by name, platform code or id (BE:SPR:…, feed id, UIC)…",
 
     "auth.signIn": "Sign in",
     "auth.signOut": "Sign out",
@@ -526,6 +526,7 @@ const translations = {
     "railUic.suggested": "join StopPlace {id}",
     "railUic.noTarget": "no StopPlace yet",
     "panel.uic": "UIC",
+    "panel.copyId": "Copy id",
     "panel.feeds": "Feeds",
     "toolbar.identifiers": "External identifiers",
     "identifiers.count": "Identifier conflicts: {n}",
@@ -566,7 +567,7 @@ const translations = {
     "common.none": "(geen)",
     "common.loading": "Bezig met laden…",
 
-    "search.placeholder": "Zoek op naam of perroncode…",
+    "search.placeholder": "Zoek op naam, perroncode of id (BE:SPR:…, feed-id, UIC)…",
 
     "auth.signIn": "Inloggen",
     "auth.signOut": "Uitloggen",
@@ -993,6 +994,7 @@ const translations = {
     "railUic.suggested": "bij StopPlace {id}",
     "railUic.noTarget": "nog geen StopPlace",
     "panel.uic": "UIC",
+    "panel.copyId": "Id kopiëren",
     "panel.feeds": "Feeds",
     "toolbar.identifiers": "Externe identifiers",
     "identifiers.count": "Identifier-conflicten: {n}",
@@ -1033,7 +1035,7 @@ const translations = {
     "common.none": "(keine)",
     "common.loading": "Wird geladen…",
 
-    "search.placeholder": "Suche nach Name oder Bahnsteigcode…",
+    "search.placeholder": "Suche nach Name, Bahnsteigcode oder ID (BE:SPR:…, Feed-ID, UIC)…",
 
     "auth.signIn": "Anmelden",
     "auth.signOut": "Abmelden",
@@ -1460,6 +1462,7 @@ const translations = {
     "railUic.suggested": "zu StopPlace {id}",
     "railUic.noTarget": "noch keine StopPlace",
     "panel.uic": "UIC",
+    "panel.copyId": "ID kopieren",
     "panel.feeds": "Feeds",
     "toolbar.identifiers": "Externe Kennungen",
     "identifiers.count": "Kennungskonflikte: {n}",
@@ -1500,7 +1503,7 @@ const translations = {
     "common.none": "(aucune)",
     "common.loading": "Chargement…",
 
-    "search.placeholder": "Rechercher par nom ou code de quai…",
+    "search.placeholder": "Rechercher par nom, code de quai ou id (BE:SPR:…, id du flux, UIC)…",
 
     "auth.signIn": "Se connecter",
     "auth.signOut": "Se déconnecter",
@@ -1927,6 +1930,7 @@ const translations = {
     "railUic.suggested": "vers StopPlace {id}",
     "railUic.noTarget": "pas encore de StopPlace",
     "panel.uic": "UIC",
+    "panel.copyId": "Copier l’id",
     "panel.feeds": "Flux",
     "toolbar.identifiers": "Identifiants externes",
     "identifiers.count": "Conflits d'identifiants : {n}",

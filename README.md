@@ -4,7 +4,10 @@ https://stops.gtfs.be
 
 ## Haltes bewerken (curatoren)
 
-Alles begint in het detailpaneel: klik een halte op de kaart of zoek ze op. De regels zelf (welk type,
+Alles begint in het detailpaneel: klik een halte op de kaart of zoek ze op. Zoeken kan ook op elk id dat afnemers uit
+de export kennen: `BE:SPR:Quay:00008374` (of de PrivateCode `BE:Q:00008374`), een feed-id (`delijn:301234` of kaal)
+en externe ids als `uic:8814001`; een samengevoegd object leidt naar wat ervan overblijft. Het paneel toont die ids
+bovenaan, met een kopieerknop. De regels zelf (welk type,
 wanneer groeperen, namen) staan in *Business Rules CHB* in de ndov-repo; de ?-knopjes in de viewer vatten
 ze samen.
 

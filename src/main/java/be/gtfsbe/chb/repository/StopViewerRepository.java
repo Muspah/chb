@@ -46,6 +46,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -273,7 +274,8 @@ public class StopViewerRepository {
         SELECT s.id, s.name, s.stop_type, s.public_code, s.lat, s.lon, s.parent_id, s.is_synthetic, s.is_wrapper, s.disabled_at,
                ARRAY[g.id, s.id] AS path_ids, ARRAY[g.name, s.name] AS path_names,
                CASE WHEN s.is_wrapper THEN 'wrapper' ELSE s.kind END AS kind, s.transport_mode, s.other_transport_modes,
-               ARRAY[]::text[] AS source_stop_codes, ARRAY[]::text[] AS source_schemas, false AS in_wrapper
+               ARRAY[]::text[] AS source_stop_codes, ARRAY[]::text[] AS source_schemas, false AS in_wrapper,
+               ARRAY(SELECT m.published_netex_id FROM chb.netex_id_map m WHERE m.object_type = 'StopPlace' AND m.internal_id = s.id) AS netex_ids
         FROM chb.stop s LEFT JOIN chb.stop g ON g.id = s.parent_id
         WHERE s.id = ?
         """;
@@ -285,7 +287,9 @@ public class StopViewerRepository {
                q.disabled_at, NULL::text AS kind, q.transport_mode, q.other_transport_modes,
                CASE WHEN s.is_wrapper THEN ARRAY[g.id, q.id] ELSE ARRAY[g.id, s.id, q.id] END AS path_ids,
                CASE WHEN s.is_wrapper THEN ARRAY[g.name, q.name] ELSE ARRAY[g.name, s.name, q.name] END AS path_names,
-               s.is_wrapper AS in_wrapper
+               s.is_wrapper AS in_wrapper,
+               ARRAY(SELECT m.published_netex_id FROM chb.netex_id_map m
+                     WHERE m.object_type IN ('Quay', 'ScheduledStopPoint') AND m.internal_id = q.id ORDER BY m.object_type) AS netex_ids
         FROM chb.quay q JOIN chb.stop s ON s.id = q.stop_id LEFT JOIN chb.stop g ON g.id = s.parent_id
         WHERE q.id = ?
         """;
@@ -375,6 +379,7 @@ public class StopViewerRepository {
         String kind = main.getString("kind");
         String transportMode = main.getString("transport_mode");
         List<String> otherModes = textArray(main, "other_transport_modes");
+        List<String> netexIds = textArray(main, "netex_ids");
 
         ps.getMoreResults();
         ResultSet seenRs = ps.getResultSet();
@@ -431,7 +436,7 @@ public class StopViewerRepository {
             synthetic, wrapper, quay, parentId, path, attributes, sources, children, reviewedAt, deletedAt, disabledAt,
             firstSeen, lastSeen, kind, transportMode, otherModes,
             n == null ? Map.of() : n.names(), n == null ? null : n.defaultName(), n == null ? null : n.defaultLang(),
-            n == null ? null : n.nameReason(), sourceStation, identifiers, inWrapper));
+            n == null ? null : n.nameReason(), sourceStation, identifiers, inWrapper, netexIds));
     }
 
     /** "general > StopPlace [> quay]" met weergavenamen; path_ids/path_names zijn parallelle arrays (NULL = geen parent). */
@@ -452,7 +457,92 @@ public class StopViewerRepository {
         return array == null ? List.of() : List.of((String[]) array.getArray());
     }
 
+    /**
+     * Haltes op een id zoals een afnemer het uit de export kent (EPIAP/NeTEx): {@code BE:SPR:<Type>:<n>} (ook
+     * site elements en ScheduledStopPoint), de PrivateCode {@code BE:Q:<n>} / {@code BE:S:<n>}, een feed-id (kaal of
+     * bron:id) en chb.identifier_resolved (scheme:value of kaal). Een samengevoegd object leidt naar wat ervan
+     * overblijft. Exacte matches: alles via een index behalve identifier_resolved (~55 ms, afgeleide view).
+     */
+    private static final String ID_SEARCH_SQL = """
+        WITH RECURSIVE hit(id, matched) AS (
+            SELECT CASE WHEN m.object_type IN ('StopPlace', 'Quay', 'ScheduledStopPoint')
+                        THEN coalesce(m.internal_id, m.successor_internal_id)
+                        ELSE (SELECT coalesce(e.quay_id, e.stop_id) FROM chb.site_element e WHERE e.id = m.internal_id) END,
+                   m.published_netex_id
+            FROM chb.netex_id_map m WHERE m.published_netex_id = ANY(?::text[])
+            UNION ALL
+            SELECT r.stop_id, r.source_schema || ':' || r.source_id FROM chb.raw_stop r
+            WHERE r.stop_id IS NOT NULL AND (r.source_id = ? OR (r.source_schema = split_part(?, ':', 1)
+                AND r.source_id = substr(?, strpos(?, ':') + 1)))
+            UNION ALL
+            SELECT coalesce(i.quay_id, i.stop_id), i.scheme || ':' || i.value FROM chb.identifier_resolved i
+            WHERE i.value = ? OR i.scheme || ':' || i.value = ?
+        ), live(id, matched, depth) AS (
+            SELECT id, matched, 0 FROM hit WHERE id IS NOT NULL
+            UNION ALL
+            SELECT x.merged_into_id, live.matched, live.depth + 1 FROM live
+            JOIN (SELECT id, merged_into_id FROM chb.stop UNION ALL SELECT id, merged_into_id FROM chb.quay) x ON x.id = live.id
+            WHERE x.merged_into_id IS NOT NULL AND live.depth < 20
+        )
+        SELECT DISTINCT ON (l.id) l.id, l.matched,
+               CASE WHEN q.id IS NULL THEN ARRAY[g.id, s.id] WHEN s.is_wrapper THEN ARRAY[g.id, q.id] ELSE ARRAY[s.id, q.id] END AS path_ids,
+               CASE WHEN q.id IS NULL THEN ARRAY[g.name, s.name] WHEN s.is_wrapper THEN ARRAY[g.name, q.name] ELSE ARRAY[s.name, q.name] END AS path_names
+        FROM live l
+        LEFT JOIN chb.quay q ON q.id = l.id
+        JOIN chb.stop s ON s.id = coalesce(q.stop_id, l.id)
+        LEFT JOIN chb.stop g ON g.id = s.parent_id
+        WHERE coalesce(q.merged_into_id, s.merged_into_id) IS NULL
+        ORDER BY l.id, l.depth DESC
+        LIMIT 20
+        """;
+
+    private static final java.util.regex.Pattern PRIVATE_CODE = java.util.regex.Pattern.compile("(?i)([a-z]{2}):([qs]):(\\d+)");
+    private static final java.util.regex.Pattern REGISTER_ID = java.util.regex.Pattern.compile("(?i)([a-z]{2}):(spr|gtfs):(.+)");
+
+    /** Kandidaat-ids voor chb.netex_id_map: zoals getypt, codespace in hoofdletters, en de PrivateCode-vormen uitgeschreven. */
+    static List<String> netexIdCandidates(String query) {
+        List<String> ids = new ArrayList<>(List.of(query));
+        java.util.regex.Matcher m = REGISTER_ID.matcher(query);
+        if (m.matches()) {
+            ids.add(m.group(1).toUpperCase() + ":" + m.group(2).toUpperCase() + ":" + m.group(3));
+        }
+        m = PRIVATE_CODE.matcher(query);
+        if (m.matches()) {
+            String prefix = m.group(1).toUpperCase();
+            if (m.group(2).equalsIgnoreCase("q")) {
+                ids.add(prefix + ":SPR:Quay:" + m.group(3));
+            } else {
+                ids.add(prefix + ":SPR:StopPlace:" + m.group(3));
+                ids.add(prefix + ":GTFS:ScheduledStopPoint:" + m.group(3));
+            }
+        }
+        return ids;
+    }
+
+    /** Een id heeft een cijfer en geen spatie; enkel dan de id-zoekopdracht (namen kosten zo niets extra). */
+    static boolean looksLikeId(String query) {
+        return query.matches("\\S*\\d\\S*");
+    }
+
     public List<StopSearchResult> search(String query, String lang) {
+        query = query.trim();
+        List<StopSearchResult> results = new ArrayList<>();
+        if (looksLikeId(query)) {
+            String q = query;
+            results.addAll(jdbcTemplate.query(ID_SEARCH_SQL,
+                (rs, rowNum) -> new StopSearchResult(rs.getLong("id"), path(rs, lang), null, rs.getString("matched")),
+                netexIdCandidates(q).toArray(String[]::new), q, q, q, q, q, q));
+        }
+        Set<Long> seen = results.stream().map(StopSearchResult::id).collect(Collectors.toSet());
+        for (StopSearchResult r : searchByName(query, lang)) {
+            if (seen.add(r.id())) {
+                results.add(r);
+            }
+        }
+        return results;
+    }
+
+    private List<StopSearchResult> searchByName(String query, String lang) {
         // StopPlaces (incl. wrappers, die de naam van hun quay dragen); het pad is "general > StopPlace". Een
         // StopPlace kan meerdere bronnen hebben (meerdere quays/feeds), vandaar de string_agg i.p.v. een join.
         // Treffer op het kale pad (o.a. MIVB-codes) of op een naam in eender welke taal (namencache, issue #2).
@@ -469,7 +559,7 @@ public class StopViewerRepository {
             """;
         String nameMatches = names.stopIdsMatching(query).stream().map(String::valueOf).collect(Collectors.joining(",", "{", "}"));
         return jdbcTemplate.query(sql,
-            (rs, rowNum) -> new StopSearchResult(rs.getLong("id"), path(rs, lang), rs.getString("source_codes")),
+            (rs, rowNum) -> new StopSearchResult(rs.getLong("id"), path(rs, lang), rs.getString("source_codes"), null),
             "%" + query + "%", nameMatches, DELETED_ATTRIBUTE_KEY);
     }
 

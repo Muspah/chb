@@ -848,6 +848,26 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && state.movedMarker) clearMovedMarker();
 });
 
+// --- Externe ids ------------------------------------------------------------
+
+/** De ids waaronder afnemers deze halte kennen: eerst die uit de export (BE:SPR), dan identifier_resolved. */
+function renderExternalIds(detail) {
+  const ids = [...(detail.netexIds || []), ...(detail.identifiers || []).map((i) => `${i.scheme}:${i.value}`)];
+  if (!ids.length) return "";
+  return `<div class="external-ids">${ids.map((id) => `<span class="external-id"><code>${escapeHtml(id)}</code><button type="button"
+    class="copy-id" data-id="${escapeHtml(id)}" title="${escapeHtml(t("panel.copyId"))}" aria-label="${escapeHtml(t("panel.copyId"))}">⧉</button></span>`).join("")}</div>`;
+}
+
+function wireCopyIds() {
+  document.addEventListener("click", async (event) => {
+    const btn = event.target.closest(".copy-id");
+    if (!btn) return;
+    await navigator.clipboard.writeText(btn.dataset.id);
+    btn.textContent = "✓";
+    setTimeout(() => { btn.textContent = "⧉"; }, 1200);
+  });
+}
+
 // --- Zoeken ---------------------------------------------------------------
 
 function wireSearch() {
@@ -871,6 +891,7 @@ function wireSearch() {
       for (const match of matches) {
         const li = document.createElement("li");
         li.innerHTML = escapeHtml(match.path)
+          + (match.matchedId ? ` <span class="search-result-id">${escapeHtml(match.matchedId)}</span>` : "")
           + (match.sourceCodes ? ` <span class="search-result-code">${escapeHtml(match.sourceCodes)}</span>` : "");
         li.addEventListener("click", () => {
           results.innerHTML = "";
@@ -1082,6 +1103,7 @@ function renderPanel(detail, history) {
   let html = `
     <h2>${escapeHtml(detail.displayName)}</h2>
     <div class="path">${parentLine}</div>
+    ${renderExternalIds(detail)}
     <div class="badge-row">${typeBadge}${kindBadge(detail.kind)}${autoBadge}${reviewBadge}${disabledBadge}</div>
     ${detail.kind === "general" && !detail.transportMode ? `<p class="error-text">${escapeHtml(t("panel.generalNoMode"))}</p>` : ""}
     ${monomodalModeGap(detail) ? `<p class="error-text">${escapeHtml(t("panel.monomodalNoMode"))} <a href="#" id="mode-mismatch-link">${escapeHtml(t("toolbar.modeMismatches"))}</a></p>` : ""}
@@ -4096,6 +4118,7 @@ async function init() {
   wireHelp();
   initMap();
   wireSearch();
+  wireCopyIds();
   wireCreateNode();
   wireGroupMode();
   wireMergeMode();

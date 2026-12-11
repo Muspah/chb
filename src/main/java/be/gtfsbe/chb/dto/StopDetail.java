@@ -42,6 +42,8 @@ public record StopDetail(
     /** chb.identifier_resolved (ndov V193, chb#31): externe ids van dit object, curated + afgeleid. */
     List<StopIdentifier> identifiers,
     /** Quay in een wrapper: zijn type is dat van de wrapper en is via de quay te wijzigen (chb.update_stop). */
-    boolean inWrapper
+    boolean inWrapper,
+    /** chb.netex_id_map: het id in de export (BE:SPR:StopPlace/Quay:..., bij een quay ook BE:GTFS:ScheduledStopPoint:...). */
+    List<String> netexIds
 ) {
 }
