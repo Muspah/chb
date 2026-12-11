@@ -514,15 +514,20 @@ button, input, select {
   user-select: all;
 }
 
-.copy-id {
+/* #panel-content: anders wint de algemene paneelknop (padding, rand, achtergrond, 0.85rem). */
+#panel-content button.copy-id {
   border: none;
   background: none;
-  padding: 0 0.2rem;
+  padding: 0 0.15rem;
+  font-size: inherit;
+  font-weight: normal;
+  line-height: 1;
   color: var(--ink-500);
-  cursor: pointer;
+  transform: none;
 }
 
-.copy-id:hover {
+#panel-content button.copy-id:hover {
+  background: none;
   color: var(--brand-900);
 }
 
