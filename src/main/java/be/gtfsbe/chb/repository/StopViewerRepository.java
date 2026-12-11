@@ -962,7 +962,7 @@ public class StopViewerRepository {
 
     /**
      * chb.identifier_worklist (ndov V193, chb#31), plus de soort van de suggestie (een quay-suggestie: die van zijn StopPlace).
-     * Eén rij per scheme:value (chb#33: nl_quay komt van nlnetex én nlchb): source = alle bronnen, de rest van de bron
+     * Eén rij per scheme:value (chb#33: nl_chb_quay komt van nlnetex én nlchb): source = alle bronnen, de rest van de bron
      * met de dichtstbijzijnde suggestie.
      */
     public List<IdentifierWorklistItem> findIdentifierWorklist() {

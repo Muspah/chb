@@ -1375,7 +1375,7 @@ function renderLocalitySection(detail) {
   return detail.isQuay ? renderQuayLocality(detail, info) : renderStopPlaceLocality(detail, info);
 }
 
-// NL CHB-koppeling (ndov V225, chb.nl_chb_link): state en wat ze aanstuurt, alleen bij quays met een nl_quay-koppeling
+// NL CHB-koppeling (ndov V225, chb.nl_chb_link): state en wat ze aanstuurt, alleen bij quays met een nl_chb_quay-koppeling
 // of op Nederlands grondgebied. Zelfde kleuren op de kaart (overzicht, "Toon op kaart").
 const NL_STATE_COLOR = { active: "#1f8a53", lapsed: "#c82828", ambiguous: "#7a3fb8", missing: "#e8590c" };
 const NL_STATE_CLASS = { active: "loc-ok", lapsed: "loc-bad", ambiguous: "loc-bad", missing: "loc-warn" };
