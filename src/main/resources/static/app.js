@@ -1380,6 +1380,18 @@ function renderLocalitySection(detail) {
 const NL_STATE_COLOR = { active: "#1f8a53", lapsed: "#c82828", ambiguous: "#7a3fb8", missing: "#e8590c" };
 const NL_STATE_CLASS = { active: "loc-ok", lapsed: "loc-bad", ambiguous: "loc-bad", missing: "loc-warn" };
 
+// Wat de export met de quay doet (ndov V237).
+const NL_EXPORT_CLASS = { nl_quay: "loc-ok", cross_ref: "loc-ok", be_spr_fallback: "loc-warn", left_out: "", be_spr: "loc-warn" };
+const NL_FAR_M = 50;
+function nlExportBadge(row) {
+  return `<span class="badge loc-reason ${NL_EXPORT_CLASS[row.export] ?? ""}" title="${escapeHtml(t("nlChb.exportHint." + row.export))}">${escapeHtml(t("nlChb.export." + row.export))}</span>`;
+}
+function nlChbFacts(r) {
+  return [r.servedBy.length ? t("nlChb.servedBy") + " " + r.servedBy.join(", ") : null,
+    r.nlJourneys ? t("nlChb.nlJourneys", { n: r.nlJourneys, spr: r.nlSprRefs }) : null,
+    r.distanceM > NL_FAR_M ? t("nlChb.far") : null].filter(Boolean);
+}
+
 function nlChbBadge(row) {
   const uses = row.uses.length ? row.uses.map((u) => t("nlChb.uses." + u)).join(" + ") : t("nlChb.usesNone");
   return `<span class="badge loc-reason ${NL_STATE_CLASS[row.state] ?? ""}" title="${escapeHtml(t("nlChb.stateHint." + row.state))}">${escapeHtml(t("nlChb.badge", { state: t("nlChb.state." + row.state), uses }))}</span>`;
@@ -1391,7 +1403,7 @@ function renderNlChbSection(detail) {
   if (!rows?.length) return "";
   if (!detail.isQuay) {
     return `<section class="nl-chb"><ul class="loc-list">${rows.map((r) => `
-      <li><a href="#" class="nl-chb-quay" data-id="${r.quayId}">${escapeHtml(r.quayName)}</a> ${nlChbBadge(r)}</li>`).join("")}</ul></section>`;
+      <li><a href="#" class="nl-chb-quay" data-id="${r.quayId}">${escapeHtml(r.quayName)}</a> ${nlChbBadge(r)} ${nlExportBadge(r)}</li>`).join("")}</ul></section>`;
   }
   const r = rows[0];
   const row = (label, value) => value == null || value === "" ? "" : `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd>`;
@@ -1410,7 +1422,10 @@ function renderNlChbSection(detail) {
       <table><tbody>${r.values.map((v) => `
         <tr><td>${escapeHtml(v.key)}</td><td>${escapeHtml(v.value)}</td><td class="hint-text">nlchb${v.observedAt ? " · " + escapeHtml(v.observedAt) : ""}</td></tr>`).join("")}
       </tbody></table>` : "";
-  return `<section class="nl-chb"><div class="badge-row">${nlChbBadge(r)}</div>${link}${values}</section>`;
+  const facts = nlChbFacts(r);
+  return `<section class="nl-chb"><div class="badge-row">${nlChbBadge(r)} ${nlExportBadge(r)}</div>
+    <p class="hint-text">${escapeHtml(t("nlChb.exportHint." + r.export))}</p>
+    ${facts.length ? `<p class="hint-text">${escapeHtml(facts.join(" · "))}</p>` : ""}${link}${values}</section>`;
 }
 
 // Lijnen van een quay (ndov V232 chb.quay_lines, chb#39): bovenaan de rijperiode van de quay, gemarkeerd als ze
@@ -3386,15 +3401,17 @@ async function openLocalityPrefixDialog() {
 
 // Overzicht NL CHB-koppelingen (ndov V225, ~2,7 s): bediende quays zonder koppeling en vervallen koppelingen bovenaan.
 // Koppelen gebeurt in de identifier-werklijst (chb#31, bron nlchb_ours).
-const nlChbView = { state: "", served: "", mode: "" };
+const nlChbView = { state: "", served: "", mode: "", export: "" };
 async function openNlChbDialog() {
   const states = ["missing", "lapsed", "ambiguous", "active"];
+  const exports = ["be_spr_fallback", "nl_quay", "cross_ref", "be_spr", "left_out"];
   showDialog(`
     <h2>${escapeHtml(t("toolbar.nlChb"))}</h2>
     <p class="hint-text">${escapeHtml(t("nlChb.hint"))}</p>
     <div id="names-filters">
       <select id="nl-state"><option value="">${escapeHtml(t("nlChb.allStates"))}</option>${states.map((s) => `<option value="${s}">${escapeHtml(t("nlChb.state." + s))}</option>`).join("")}</select>
       <select id="nl-served"><option value="">${escapeHtml(t("nlChb.allServed"))}</option><option value="1">${escapeHtml(t("nlChb.servedOnly"))}</option><option value="0">${escapeHtml(t("nlChb.notServedOnly"))}</option></select>
+      <select id="nl-export"><option value="">${escapeHtml(t("nlChb.allExports"))}</option>${exports.map((s) => `<option value="${s}">${escapeHtml(t("nlChb.export." + s))}</option>`).join("")}</select>
       <select id="nl-mode"><option value="">${escapeHtml(t("nlChb.allModes"))}</option></select>
       <span id="nl-count" class="hint-text">${escapeHtml(t("common.loading"))}</span>
     </div>
@@ -3408,7 +3425,9 @@ async function openNlChbDialog() {
   `);
   document.getElementById("nl-close").addEventListener("click", closeDialog);
   document.getElementById("nl-worklist").addEventListener("click", () => guarded(openIdentifiersDialog));
-  const rank = (r) => r.state === "missing" && r.served ? 0 : r.state === "lapsed" ? 1 : r.state === "ambiguous" ? 2 : r.state === "missing" ? 3 : 4;
+  // Eerst wat de export als reserve schrijft (te koppelen), dan vervallen/dubbelzinnig, dan wat al goed is, weggelaten laatst.
+  const rank = (r) => r.export === "be_spr_fallback" ? 0 : r.state === "lapsed" ? 1 : r.state === "ambiguous" ? 2
+    : r.export === "be_spr" ? 3 : r.export === "left_out" ? 5 : 4;
   const rows = (await apiFetch("/api/review/nl-chb")).sort((a, b) => rank(a) - rank(b));
   const select = (id) => document.getElementById(id);
   if (!select("nl-count")) return;
@@ -3416,7 +3435,8 @@ async function openNlChbDialog() {
   select("nl-mode").insertAdjacentHTML("beforeend", modes.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join(""));
   let shown = 100;
   const filtered = () => rows.filter((r) => (!nlChbView.state || r.state === nlChbView.state)
-    && (!nlChbView.served || r.served === (nlChbView.served === "1")) && (!nlChbView.mode || r.transportMode === nlChbView.mode));
+    && (!nlChbView.served || r.served === (nlChbView.served === "1")) && (!nlChbView.mode || r.transportMode === nlChbView.mode)
+    && (!nlChbView.export || r.export === nlChbView.export));
 
   function render() {
     const list = select("names-list");
@@ -3428,10 +3448,10 @@ async function openNlChbDialog() {
     for (const r of rowsNow.slice(0, shown)) {
       const li = document.createElement("li");
       li.className = "report-item";
-      li.innerHTML = `${escapeHtml(r.quayName)} ${nlChbBadge(r)} ${r.transportMode ? modeBadge(r.transportMode) : ""}
+      li.innerHTML = `${escapeHtml(r.quayName)} ${nlChbBadge(r)} ${nlExportBadge(r)} ${r.transportMode ? modeBadge(r.transportMode) : ""}
         <span class="hint-text">· ${escapeHtml(t(r.served ? "nlChb.servedShort" : "nlChb.notServedShort"))}</span>
         <div class="report-item-sub">${escapeHtml([r.nlName, r.nlQuayId ?? r.nlQuayCode, r.nlStatus !== "available" ? r.nlStatus : null,
-          r.distanceM != null ? t("nlChb.meters", { m: r.distanceM }) : null].filter(Boolean).join(" · "))}</div>`;
+          r.distanceM != null ? t("nlChb.meters", { m: r.distanceM }) : null, ...nlChbFacts(r)].filter(Boolean).join(" · "))}</div>`;
       li.addEventListener("click", () => {
         closeDialog();
         selectStop(r.quayId);
@@ -3441,7 +3461,7 @@ async function openNlChbDialog() {
     select("nl-more").hidden = rowsNow.length <= shown;
   }
 
-  for (const key of ["state", "served", "mode"]) {
+  for (const key of ["state", "served", "mode", "export"]) {
     const el = select("nl-" + key);
     el.value = nlChbView[key];
     el.addEventListener("change", () => { nlChbView[key] = el.value; shown = 100; render(); });

@@ -1028,7 +1028,8 @@ public class StopViewerRepository {
             rs.getBoolean("served"), rs.getBoolean("on_nl_soil"), rs.getString("state"), textArray(rs, "uses"),
             textArray(rs, "nlchb_keys"), rs.getLong("links"), rs.getString("nl_quay_code"), rs.getString("link_origin"),
             rs.getString("nl_quay_id"), rs.getString("nl_stop_place_id"), rs.getString("nl_country"), rs.getString("nl_status"),
-            rs.getString("nl_name"), rs.getBigDecimal("distance_m"), List.of());
+            rs.getString("nl_name"), rs.getBigDecimal("distance_m"), textArray(rs, "served_by"), rs.getInt("nl_journeys"),
+            rs.getInt("nl_spr_refs"), rs.getString("export"), List.of());
     }
 
     /** chb.quay_lines (ndov V232, chb#39): lijnen, bestemmingen en rijperiode van een quay; ~30 ms voor de drukste quay. */
