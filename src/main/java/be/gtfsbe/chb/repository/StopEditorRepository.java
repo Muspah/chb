@@ -195,8 +195,27 @@ public class StopEditorRepository {
 
     /** Externe id (ndov V193, chb#31) aan een StopPlace of Quay; regex, niveau en uniciteit bewaakt de database. */
     public long addIdentifier(String currentUser, long objectId, String scheme, String value, String note) {
+        String normalized = normalizeIdentifier(scheme, value);
         return runner.runAs(currentUser, jdbc -> jdbc.queryForObject(
-            "SELECT chb.add_identifier(?, ?, ?, ?)", Long.class, scheme, value, objectId, note));
+            "SELECT chb.add_identifier(?, ?, ?, ?)", Long.class, scheme, normalized, objectId, note));
+    }
+
+    private static final java.util.regex.Pattern NL_CHB_QUAY_FORMS =
+        java.util.regex.Pattern.compile("^[A-Z]{2}:(?:Q|CHB:Quay):([0-9A-Za-z_]+)$");
+
+    /**
+     * nl_chb_quay bewaart de code na 'Quay:' (72790005). Een curator plakt vaak de quaycode uit het NL CHB (NL:Q:72790005)
+     * of het volledige id (NL:CHB:Quay:72790005): die worden de code. Het land valt weg: dat volgt uit het NL CHB zelf
+     * (BE:Q/NL:Q hebben elk hun eigen code). Al het andere gaat ongewijzigd naar de database, die het valideert.
+     */
+    static String normalizeIdentifier(String scheme, String value) {
+        if (value == null) return null;
+        String v = value.strip();
+        if ("nl_chb_quay".equals(scheme)) {
+            java.util.regex.Matcher m = NL_CHB_QUAY_FORMS.matcher(v);
+            if (m.matches()) return m.group(1);
+        }
+        return v;
     }
 
     public void removeIdentifier(String currentUser, long identifierId) {
