@@ -126,7 +126,7 @@ public class StopViewerRepository {
     // 2,2 s query, zo 0,8 s; vorm gelijk op <1 m (gemeten 2026-11-11). Lambert 72 dekt de haltes over de grens niet.
     private static final String MAP_FEATURES_BASE_SQL = """
         SELECT s.id, s.name, s.public_code, s.lat, s.lon, s.parent_id, s.is_synthetic, s.is_wrapper, s.disabled_at, s.transport_mode,
-               s.stop_type IN ('busStation', 'tramStation') AS station,
+               s.stop_type IN ('busStation', 'tramStation') AS station, s.kind = 'general' AS general,
                EXISTS (SELECT 1 FROM chb.stop_attribute a WHERE a.stop_id = s.id AND a.key = ?) AS reviewed,
                -- geen enkele quay met modus onder zich (StopPlaces zijn hooguit één niveau diep): FLAG_MODELESS
                NOT EXISTS (
@@ -163,6 +163,8 @@ public class StopViewerRepository {
     static final int FLAG_MODELESS = 4;
     // Bus- of tramstation (bij een quay: dat van zijn StopPlace): de kaart zet een dakje op het modus-icoon.
     static final int FLAG_STATION = 8;
+    // General (multimodale knoop): de kaart tekent zijn vlak anders dan dat van een monomodal.
+    static final int FLAG_GENERAL = 16;
 
     /**
      * Alle kaartpunten als compacte rijen (geen GeoJSON: ~92K features, de sleutels per feature waren het
@@ -247,7 +249,8 @@ public class StopViewerRepository {
         String kind = rs.getBoolean("is_wrapper") ? "w" : rs.getBoolean("is_synthetic") ? "g" : "p";
         OffsetDateTime disabledAt = rs.getObject("disabled_at", OffsetDateTime.class);
         int flags = (disabledAt != null ? FLAG_DISABLED : 0) | (rs.getBoolean("reviewed") ? FLAG_REVIEWED : 0)
-            | (rs.getBoolean("modeless") ? FLAG_MODELESS : 0) | (rs.getBoolean("station") ? FLAG_STATION : 0);
+            | (rs.getBoolean("modeless") ? FLAG_MODELESS : 0) | (rs.getBoolean("station") ? FLAG_STATION : 0)
+            | (rs.getBoolean("general") ? FLAG_GENERAL : 0);
         Object[] row = {rs.getLong("id"), round6(rs.getDouble("lon")), round6(rs.getDouble("lat")),
             names.display(rs.getLong("id"), lang, rs.getString("name")), rs.getString("public_code"), parent,
             rs.getString("transport_mode"), disabledAt, kind, flags};

@@ -364,6 +364,7 @@ function persistFlag(param, storageKey, value, fallback) {
 // lagen; geen clusters. MapLibre-zoom = URL-zoom - 1 (512- i.p.v. 256-pixeltegels), zie mapZoom/urlZoom.
 const STOP_COLOR = "#2a78d6";
 const GROUP_COLOR = "#eb6834"; // curated groepering; een wrapper is visueel gewoon één halte = blauw
+const GROUP_LINE_COLOR = "#a3401a"; // rand van een monomodal vlak: donkerder dan de vulling, subtieler dan een general
 const DISABLED_COLOR = "#8a94a3";
 // Modus-iconen vanaf dit (MapLibre-)zoomniveau, daaronder enkel gekleurde stippen.
 const ICON_MIN_ZOOM = mapZoom(14);
@@ -408,8 +409,12 @@ function initMap() {
       layers: [
         { id: "osm", type: "raster", source: "osm" },
         // Vlakken van gegroepeerde StopPlaces (onder de quay-stippen); aanklikbaar = de groep selecteren.
-        { id: "area-fill", type: "fill", source: "areas", minzoom: 11, paint: { "fill-color": GROUP_COLOR, "fill-opacity": 0.15 } },
-        { id: "area-line", type: "line", source: "areas", minzoom: 11, paint: { "line-color": GROUP_COLOR, "line-width": 2 } },
+        // Monomodal: duidelijk ingevuld, dunne donkere rand; general (multimodaal): licht vlak, dikke oranje rand.
+        { id: "area-fill", type: "fill", source: "areas", minzoom: 11, paint: { "fill-color": GROUP_COLOR, "fill-opacity": ["case", IS_GENERAL, 0.12, 0.4] } },
+        { id: "area-line", type: "line", source: "areas", minzoom: 11, paint: {
+          "line-color": ["case", IS_GENERAL, GROUP_COLOR, GROUP_LINE_COLOR],
+          "line-width": ["case", IS_GENERAL, 3, 1],
+        } },
         {
           id: "stop-dot",
           type: "circle",
@@ -604,6 +609,8 @@ const FLAG_DISABLED = 1;
 const FLAG_REVIEWED = 2;
 const FLAG_MODELESS = 4;
 const FLAG_STATION = 8;
+const FLAG_GENERAL = 16;
+const IS_GENERAL = [">=", ["%", ["get", "f"], FLAG_GENERAL * 2], FLAG_GENERAL];
 
 async function loadStops({ quiet = false } = {}) {
   // Altijd de volledige set (~92K, compact) met vlaggen: de server cachet hem en de browser hervalideert
