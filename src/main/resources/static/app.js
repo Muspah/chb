@@ -1408,8 +1408,10 @@ function renderNlChbSection(detail) {
   }
   const r = rows[0];
   const row = (label, value) => value == null || value === "" ? "" : `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd>`;
-  const link = r.state === "station"
-    ? `<dl>${row(t("nlChb.station"), r.nlStationId)}${row("UIC", r.uic)}</dl>`
+  const link = r.state === "station" || r.stationSource === "curated"
+    ? `<dl>${row(t("nlChb.station"), r.nlStationId ?? r.stationLink)}
+        ${row(t("nlChb.stationSource"), r.stationSource ? t("nlChb.stationSource." + r.stationSource) : null)}
+        ${r.stationSource === "curated" ? row(t("nlChb.status"), r.stationLinkStatus) : ""}${row("UIC", r.uic)}</dl>`
     : r.state === "missing"
     ? `<p class="hint-text">${escapeHtml(t(r.transportMode === "rail" ? "nlChb.missingRailHint" : "nlChb.missingHint", { uic: r.uic ?? "–" }))}${r.served ? " " + escapeHtml(t("nlChb.served")) : ""}</p>`
     : `<dl>

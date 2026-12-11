@@ -202,6 +202,8 @@ public class StopEditorRepository {
 
     private static final java.util.regex.Pattern NL_CHB_QUAY_FORMS =
         java.util.regex.Pattern.compile("^[A-Z]{2}:(?:Q|CHB:Quay):([0-9A-Za-z_]+)$");
+    private static final java.util.regex.Pattern NL_CHB_STOP_PLACE_FORMS =
+        java.util.regex.Pattern.compile("^NL:(?:S|CHB:StopPlace):([0-9A-Za-z_]+)$");
 
     /**
      * nl_chb_quay bewaart de code na 'Quay:' (72790005). Een curator plakt vaak de quaycode uit het NL CHB (NL:Q:72790005)
@@ -213,6 +215,11 @@ public class StopEditorRepository {
         String v = value.strip();
         if ("nl_chb_quay".equals(scheme)) {
             java.util.regex.Matcher m = NL_CHB_QUAY_FORMS.matcher(v);
+            if (m.matches()) return m.group(1);
+        }
+        // nl_chb_stop_place (ndov V243): NL:S:mtbl / NL:CHB:StopPlace:mtbl -> mtbl (NL only: the link is to an NL station)
+        if ("nl_chb_stop_place".equals(scheme)) {
+            java.util.regex.Matcher m = NL_CHB_STOP_PLACE_FORMS.matcher(v);
             if (m.matches()) return m.group(1);
         }
         return v;

@@ -16,5 +16,8 @@ class IdentifierNormalizeTest {
         assertEquals("NL:S:almb", StopEditorRepository.normalizeIdentifier("nl_chb_quay", "NL:S:almb"));
         // other schemes untouched (apart from surrounding whitespace)
         assertEquals("NL:Q:1", StopEditorRepository.normalizeIdentifier("dhid_quay", "NL:Q:1"));
+        assertEquals("mtbl", StopEditorRepository.normalizeIdentifier("nl_chb_stop_place", "NL:S:mtbl"));
+        assertEquals("hlm", StopEditorRepository.normalizeIdentifier("nl_chb_stop_place", "NL:CHB:StopPlace:hlm"));
+        assertEquals("mtbl", StopEditorRepository.normalizeIdentifier("nl_chb_stop_place", "mtbl"));
     }
 }
