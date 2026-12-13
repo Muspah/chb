@@ -582,10 +582,12 @@ function stopName(props) {
 
 // Twee quays op dezelfde plek (De Lijn bus + tram, ndov#76) hebben dezelfde naam: in de keuzetekst staat
 // geen icoon, dus daar onderscheidt de modus ze. Niet in de tooltip: daar staat de echte naam, de marker toont het icoon.
+// De perroncode staat er wel bij, net als in de tooltip.
 function pickLabel(id) {
   const props = state.stopsById.get(id);
   if (!props) return id;
-  return props.isQuay && props.transportMode ? `${stopName(props)} (${props.transportMode})` : stopName(props);
+  const extra = [props.publicCode, props.isQuay && props.transportMode].filter(Boolean).join(" · ");
+  return extra ? `${stopName(props)} (${extra})` : stopName(props);
 }
 
 // Enkel nog voor de versleepbare marker van "Locatie verplaatsen" (zie movedMarker).
