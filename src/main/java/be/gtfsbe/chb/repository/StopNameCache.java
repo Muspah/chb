@@ -268,14 +268,20 @@ public class StopNameCache {
             .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
     }
 
-    /** Naam in de UI-taal als de bron die levert, anders de default van het taalgebied, anders de kale naam. */
+    /**
+     * De default van het taalgebied (taalgrens), anders de naam in de UI-taal, anders de kale naam.
+     * Vertalingen staan enkel in het infopaneel (StopDetail.names).
+     */
     public String display(long id, String lang, String bareName) {
         Names n = get(id);
         if (n == null) {
             return bareName;
         }
+        if (n.defaultName() != null) {
+            return n.defaultName();
+        }
         String inLang = n.names().get(lang);
-        return inLang != null ? inLang : n.defaultName() != null ? n.defaultName() : bareName;
+        return inLang != null ? inLang : bareName;
     }
 
     /** StopPlaces met {@code query} in een van hun namen (elke taal of de default); hoofdletterongevoelig. */
