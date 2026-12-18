@@ -1176,13 +1176,21 @@ function renderPanel(detail, history) {
   showCameraSuggestion(detail);
 }
 
-// Street View bij een quay. Attribuut streetview = "lat,lon,heading,pitch" (curator richt het panorama) of "none"
+// Street View bij een quay. Attribuut streetview = "lat,lon,heading,pitch[,fov[,pano,jjjj-mm]]" (curator richt het panorama) of "none"
 // (Street View onmogelijk; streetViewPov valt dan terug op de halte);
 // zonder attribuut kiest Google het dichtste panorama bij de halte, kijkrichting noord.
-// Met key de officiële Maps Embed API (gratis); zonder key de sleutelloze, ongedocumenteerde svembed.
+// Sleutelloze, ongedocumenteerde svembed: geen Google-kosten. Richten gebeurt door een Maps-link te plakken.
 function streetViewPov(detail) {
-  const sv = detail.attributes?.streetview?.split(",").map(Number);
-  return sv?.length === 4 && sv.every(Number.isFinite) ? sv : [detail.lat, detail.lon, 0, 0];
+  const sv = detail.attributes?.streetview?.split(",").slice(0, 5).map(Number);
+  if (!(sv?.length >= 4 && sv.every(Number.isFinite))) return [detail.lat, detail.lon, 0, 0, 90];
+  // fov (graden, de "y" in een Maps-link) is later bijgekomen: oude waarden zonder fov krijgen Googles standaard 90.
+  return [...sv.slice(0, 4), Math.min(100, Math.max(10, sv[4] ?? 90))];
+}
+
+// Ouder beeld (Tijdmachine in Google Maps, bv. de halte vóór werken): pano-id en opnamemaand achter de fov, of null.
+function streetViewHistoric(detail) {
+  const [pano, date] = detail.attributes?.streetview?.split(",").slice(5) ?? [];
+  return pano ? { pano, date } : null;
 }
 
 // Zelfde drempels als StopViewerRepository.findLocationSuspects.
@@ -1213,10 +1221,12 @@ const PEGMAN_ICON = '<circle cx="12" cy="4.5" r="2.5"/><path d="M9 21v-6H7.5v-5a
 function renderStreetViewSection(detail) {
   if (!detail.isQuay || detail.lat == null) return "";
   const suggestion = cameraSuggestion(detail);
+  const historic = streetViewHistoric(detail);
   return `
     <section>
       ${suggestion ? `<p class="error-text">${escapeHtml(t("panel.cameraSuggestion", { m: suggestion[2] }))}</p>` : ""}
       <button class="secondary with-icon" id="streetview-btn">${svgIcon(PEGMAN_ICON, 16, 2)}${escapeHtml(t("panel.streetViewHeading"))}</button>
+      ${historic ? `<p class="hint-text">${escapeHtml(t("panel.streetViewHistoric", { date: historic.date }))}</p>` : ""}
     </section>`;
 }
 
@@ -1234,24 +1244,21 @@ function showCameraSuggestion(detail) {
 
 // Groot in het dialoogvenster van de rapporten; curator richt of plakt hier.
 function openStreetViewDialog(detail) {
-  const key = state.me.googleMapsKey;
-  const [lat, lon, heading, pitch] = streetViewPov(detail);
-  const embed = key
-    ? `https://www.google.com/maps/embed/v1/streetview?key=${encodeURIComponent(key)}&location=${lat},${lon}&heading=${heading}&pitch=${pitch}`
-    : `https://maps.google.com/maps?layer=c&cbll=${lat},${lon}&cbp=11,${heading},0,0,${-pitch}&output=svembed`;
-  const open = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lon}&heading=${heading}&pitch=${pitch}`;
+  const [lat, lon, heading, pitch, fov] = streetViewPov(detail);
+  const historic = streetViewHistoric(detail);
+  const pano = historic ? `&panoid=${historic.pano}` : "";
+  // ponytail: cbp-zoom uit fov is een schatting (formaat ongedocumenteerd); bijstellen als het beeld te ver/dichtbij staat.
+  const embed = `https://maps.google.com/maps?layer=c&cbll=${lat},${lon}&cbp=11,${heading},0,${Math.max(0, Math.log2(90 / fov)).toFixed(2)},${-pitch}${pano}&output=svembed`;
+  const open = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lon}&heading=${heading}&pitch=${pitch}&fov=${fov}`
+    + (historic ? `&pano=${historic.pano}` : "");
   showDialog(`
     <h2>${escapeHtml(t("panel.streetViewHeading"))} · ${escapeHtml(detail.displayName)}</h2>
     <div id="streetview-box"><iframe class="streetview" src="${escapeHtml(embed)}" loading="lazy" title="${escapeHtml(t("panel.streetViewHeading"))}"></iframe></div>
+    ${historic ? `<p class="hint-text">${escapeHtml(t("panel.streetViewHistoric", { date: historic.date }))}</p>` : ""}
     <div class="streetview-tools">
       <a href="${escapeHtml(open)}" target="_blank" rel="noopener">${escapeHtml(t("panel.streetViewOpen"))}</a>
       ${state.me.curator ? `
       ${detail.attributes?.streetview ? "" : `<button class="secondary" id="streetview-confirm">${escapeHtml(t("panel.streetViewConfirm"))}</button>`}
-      ${key ? `<button class="secondary" id="streetview-aim">${escapeHtml(t("panel.streetViewAim"))}</button>
-      <span id="streetview-aiming" hidden>
-        <span class="hint-text">${escapeHtml(t("panel.streetViewHint"))}</span>
-        <button id="streetview-save">${escapeHtml(t("panel.streetViewSave"))}</button>
-      </span>` : ""}
       ${detail.attributes?.streetview === "none" ? `<span class="hint-text">${escapeHtml(t("panel.streetViewNoneSet"))}</span>` : `<button class="secondary" id="streetview-none">${escapeHtml(t("panel.streetViewNone"))}</button>`}
       ${detail.attributes?.streetview ? `<button class="secondary" id="streetview-reset">${escapeHtml(t("panel.streetViewReset"))}</button>` : ""}` : ""}
     </div>
@@ -1269,27 +1276,6 @@ function openStreetViewDialog(detail) {
     </div>
   `);
   document.getElementById("streetview-close").addEventListener("click", closeDialog);
-  document.getElementById("streetview-aim")?.addEventListener("click", (event) => guarded(async () => {
-    await loadGoogleMaps();
-    const [lat, lng, heading, pitch] = streetViewPov(detail);
-    const box = document.getElementById("streetview-box");
-    box.innerHTML = '<div class="streetview"></div>';
-    const pano = new google.maps.StreetViewPanorama(box.firstChild, {
-      position: { lat, lng }, pov: { heading, pitch }, addressControl: false, fullscreenControl: false,
-    });
-    event.target.hidden = true;
-    document.getElementById("streetview-aiming").hidden = false;
-    document.getElementById("streetview-save").addEventListener("click", () => guarded(async () => {
-      const pos = pano.getPosition();
-      const pov = pano.getPov();
-      if (!pos) return;
-      const round = (x, d) => Math.round(x * 10 ** d) / 10 ** d;
-      const value = [round(pos.lat(), 7), round(pos.lng(), 7), round(pov.heading, 1), round(pov.pitch, 1)].join(",");
-      await apiFetch("/api/stops/" + detail.id + "/attributes/streetview", { method: "PUT", body: JSON.stringify({ value }) });
-      closeDialog();
-      await selectStop(detail.id);
-    }));
-  }));
   // Het standaardbeeld is goed: toch opslaan, zodat de quay als bevestigd telt (rapport: quays zonder streetview).
   document.getElementById("streetview-confirm")?.addEventListener("click", () => guarded(async () => {
     await apiFetch("/api/stops/" + detail.id + "/attributes/streetview", { method: "PUT", body: JSON.stringify({ value: streetViewPov(detail).join(",") }) });
@@ -1323,28 +1309,21 @@ function openStreetViewDialog(detail) {
   }));
 }
 
-// Fallback voor als het dagquotum van "Richten" op is: een Street View-link uit Google Maps plakken.
-// "https://www.google.com/maps/@50.8466,4.3528,3a,75y,123.4h,85.2t/..." → "lat,lon,heading,pitch"
-// (t = tilt: 90 is de horizon; pitch = t - 90, positief = omhoog). Geen @lat,lon → null.
+// Richten: een Street View-link uit Google Maps plakken.
+// "https://www.google.com/maps/@50.8466,4.3528,3a,75y,123.4h,85.2t/..." → "lat,lon,heading,pitch,fov"
+// (t = tilt: 90 is de horizon; pitch = t - 90, positief = omhoog; y = fov). Geen @lat,lon → null.
+// Ouder beeld via de Tijdmachine: data=...!1s<pano>!2e0...!5s20190601T000000 → ook ",pano,2019-06". Een link
+// naar het actuele beeld (geen !5s) pint geen pano, zodat een nieuwer beeld van Google vanzelf verschijnt.
 function parseStreetViewUrl(url) {
   const at = url.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)([^/]*)/);
   if (!at) return null;
   const h = at[3].match(/,(-?[\d.]+)h\b/);
   const tilt = at[3].match(/,([\d.]+)t\b/);
-  return [at[1], at[2], h ? +h[1] : 0, tilt ? Math.round((tilt[1] - 90) * 10) / 10 : 0].join(",");
-}
-
-// Maps JavaScript API pas laden als een curator op "Richten" klikt: alleen dat kost (Dynamic Street View).
-let googleMapsLoading;
-function loadGoogleMaps() {
-  googleMapsLoading = googleMapsLoading || new Promise((resolve, reject) => {
-    window.chbGoogleMapsReady = resolve;
-    const script = document.createElement("script");
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(state.me.googleMapsKey)}&loading=async&callback=chbGoogleMapsReady`;
-    script.onerror = () => { googleMapsLoading = null; reject(new Error("Google Maps")); };
-    document.head.append(script);
-  });
-  return googleMapsLoading;
+  const fov = at[3].match(/,([\d.]+)y\b/);
+  const pano = url.match(/!1s([A-Za-z0-9_-]+)!2e0/);
+  const date = url.match(/!5s(\d{4})(\d{2})/);
+  return [at[1], at[2], h ? +h[1] : 0, tilt ? Math.round((tilt[1] - 90) * 10) / 10 : 0, fov ? +fov[1] : 90,
+    ...(pano && date ? [pano[1], `${date[1]}-${date[2]}`] : [])].join(",");
 }
 
 // Plaats (ndov V220, #227): alles uit geocoding.quay_locality_effective, de viewer leidt zelf niets af en vult niets in.

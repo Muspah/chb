@@ -846,7 +846,7 @@ public class StopViewerRepository {
 
     /**
      * Twee werklijsten, verste eerst. {@code sources = false}, "locatie verdacht": uit een door een curator bevestigde
-     * streetview (lat,lon,heading,pitch van de camera) staat de camera ver van de quay, of kijkt de curator van de quay weg
+     * streetview (lat,lon,heading,pitch[,fov[,pano,datum]] van de camera) staat de camera ver van de quay, of kijkt de curator van de quay weg
      * ('none', "onmogelijk", heeft geen camera). {@code sources = true}, "bronnen uiteen": de bronlocaties liggen onderling
      * ver uiteen (onderling, zodat een verplaatsing door een curator niet meetelt); een bevestigde Street View haalt dat weg.
      * De andere tak rekent niet: een gebonden boolean wordt een one-time filter.
@@ -862,8 +862,8 @@ public class StopViewerRepository {
                 SELECT l.id, l.path, ST_DistanceSphere(c.pt, ST_MakePoint(l.lon, l.lat)) AS m,
                     abs(mod((degrees(ST_Azimuth(c.pt::geography, ST_MakePoint(l.lon, l.lat)::geography)) - v[3] + 540)::numeric, 360) - 180) AS angle
                 FROM live l JOIN chb.quay_attribute a ON a.quay_id = l.id AND a.key = 'streetview'
-                    AND a.value ~ '^-?[0-9.]+(,-?[0-9.]+){3}$'
-                CROSS JOIN LATERAL (SELECT string_to_array(a.value, ',')::float8[] AS v) p
+                    AND a.value ~ '^-?[0-9.]+(,-?[0-9.]+){3,4}(,[A-Za-z0-9_-]+,[0-9-]+)?$'
+                CROSS JOIN LATERAL (SELECT (string_to_array(a.value, ','))[1:4]::float8[] AS v) p
                 CROSS JOIN LATERAL (SELECT ST_SetSRID(ST_MakePoint(v[2], v[1]), 4326) AS pt) c
             ), src AS (
                 SELECT l.id, l.path, ST_Length(ST_LongestLine(g, g)::geography) AS m

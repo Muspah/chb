@@ -35,9 +35,11 @@ is er niet meer om te bewerken.
 
 ### Street View
 
-De knop "Street View" bij een quay opent het beeld groot. Klik daar "Richten", loop in het panorama naar de juiste
-plek, draai naar de halte en sla op (attribuut `streetview` = `lat,lon,heading,pitch`). Is het dagquotum
-op, plak dan een Street View-link uit Google Maps in het veld eronder. Is het standaardbeeld al goed, klik dan
+De knop "Street View" bij een quay opent het beeld groot (sleutelloze embed, geen Google-kosten). Om te richten: open
+het beeld in Google Maps, loop naar de juiste plek, draai en zoom naar de halte en plak de link in het veld eronder
+(attribuut `streetview` = `lat,lon,heading,pitch,fov`; fov = zoom als kijkhoek in graden, oude waarden zonder fov tonen 90).
+Is de halte op het actuele beeld niet te zien (werken)? Kies in Google Maps met de Tijdmachine een ouder beeld en plak
+die link: dan komen ook het pano-id en de opnamemaand mee (`…,fov,pano,jjjj-mm`) en toont de viewer dat beeld. Is het standaardbeeld al goed, klik dan
 "Klopt zo": ook dat telt als bevestigd. Geen bruikbaar beeld (afgesloten weg, nieuwe of tijdelijke
 halte)? Klik "Street View onmogelijk" (`streetview` = `none`); ook dat telt als afgehandeld. De werklijst "Street View te bevestigen" onder Review toont elke quay
 waarvoor dat nog moet.
@@ -46,8 +48,7 @@ De werklijst "Locatie verdacht" toont quays waarvan de door een curator bevestig
 maakt: de camera staat meer dan 30 m van de quay, of het beeld kijkt van de quay weg. "Bronnen uiteen" toont quays
 zonder bevestigde Street View waarvan de bronlocaties meer dan 25 m uiteenliggen: een vraag, geen conclusie. Het paneel van zo'n
 quay toont de camera als gestippelde stip op de kaart; dat is een suggestie, verplaatsen doe je zelf met "Locatie
-verplaatsen". "Richten" vraagt de
-serverinstelling `chb.google-maps-key` (Maps Embed + JavaScript API, beperkt tot het domein).
+verplaatsen".
 
 ### Lijnen
 

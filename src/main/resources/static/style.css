@@ -1258,7 +1258,7 @@ button, input, select {
   border-radius: var(--radius-lg);
 }
 
-.streetview-tools, #streetview-aiming, .streetview-paste {
+.streetview-tools, .streetview-paste {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1276,10 +1276,6 @@ button, input, select {
 
 #dialog-box .streetview-tools button, #dialog-box .streetview-paste button {
   align-self: center;
-}
-
-#streetview-aiming[hidden] {
-  display: none;
 }
 
 #streetview-form p {
