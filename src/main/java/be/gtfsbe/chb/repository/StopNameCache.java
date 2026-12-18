@@ -5,6 +5,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -20,10 +21,12 @@ import java.util.stream.Collectors;
 
 /**
  * Namen per taal uit {@code chb.quay_names} / {@code chb.stop_names} (ndov V132/V137), in het geheugen.
- * Eén volledige lezing kost 5-9 s en filteren op id versnelt {@code stop_names} niet (gematerialiseerde CTE's),
- * dus per request lezen kan niet. Kijkt elke 5 minuten of de onderliggende tabellen veranderd zijn (import) en
- * ververst dan pas; kort na elke curator-schrijfactie altijd ({@link #refreshSoon()}). Quay- en StopPlace-id's
- * zijn disjunct, dus één lookup per id volstaat.
+ * Eén volledige lezing kost ~20 s (de views rekenen sinds ndov V194 per rij: per id ~1-2 ms, alles samen traag),
+ * dus per request lezen kan niet. Kijkt elke 5 minuten of de onderliggende tabellen veranderd zijn en leest dan
+ * alles opnieuw: dat is de garantie dat de cache klopt. Na een curator-schrijfactie ({@link #refreshSoon()})
+ * herlaadt hij alleen wat {@code chb.stop_change_log} sinds de vorige lezing noemt, met hun StopPlace en parent:
+ * tijdens curatie las hij anders ~70 keer per uur alles (één volle core, gemeten 2026-12-18). Quay- en
+ * StopPlace-id's zijn disjunct, dus één lookup per id volstaat.
  * Zolang de cache leeg is (opstart, of de views ontbreken) valt alles terug op de kale naam.
  */
 @Component
@@ -51,6 +54,29 @@ public class StopNameCache {
                         'chb.quay_attribute'::regclass, 'chb.raw_stop'::regclass)
         """;
 
+    // Wat een wijziging sinds een log-id kan raken. Namen lopen alleen omhoog (quay -> StopPlace -> parent), dus
+    // de genoemde ids, de StopPlace van een quay, en van al die StopPlaces de parent. Een verplaatsing, merge of
+    // herkoppeling noemt de oude en nieuwe eigenaar in old_value/new_value: elk getal daar telt mee (een id dat
+    // geen quay of StopPlace is, of er een die niet geraakt is, kost alleen een overbodige herlezing).
+    private static final String TOUCHED_SQL = """
+        WITH c AS (SELECT stop_id, change_type, old_value, new_value FROM chb.stop_change_log WHERE id > ? AND id <= ?),
+        base AS (SELECT stop_id AS id FROM c
+                 UNION
+                 SELECT v::bigint FROM c CROSS JOIN LATERAL unnest(ARRAY[c.old_value, c.new_value]) v
+                 WHERE c.change_type NOT LIKE 'attribute%' AND v ~ '^[0-9]{1,18}$'),
+        st AS (SELECT s.id FROM chb.stop s JOIN base b ON b.id = s.id
+               UNION
+               SELECT q.stop_id FROM chb.quay q JOIN base b ON b.id = q.id)
+        SELECT false AS is_stop, q.id FROM chb.quay q JOIN base b ON b.id = q.id
+        UNION
+        SELECT true, id FROM st
+        UNION
+        SELECT true, s.parent_id FROM chb.stop s JOIN st ON st.id = s.id WHERE s.parent_id IS NOT NULL
+        """;
+
+    // Meer logregels dan dit (een import, of lang geen curatie): gewoon alles herlezen.
+    private static final long MAX_TOUCHED_LOG_ROWS = 5_000;
+
     private final JdbcTemplate jdbcTemplate;
     private final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "stop-name-cache");
@@ -64,18 +90,24 @@ public class StopNameCache {
     private final AtomicLong version = new AtomicLong();
     // Signaal bij de laatste geslaagde verversing; alleen op de executor-thread gebruikt.
     private Long loadedChanges;
+    // Hoogste chb.stop_change_log-id dat de cache verwerkt heeft; -1 = nog geen volledige lezing. Executor-thread.
+    private long logMark = -1;
 
     public StopNameCache(JdbcTemplate viewerJdbcTemplate) {
         this.jdbcTemplate = viewerJdbcTemplate;
         executor.scheduleWithFixedDelay(this::refreshIfChanged, 0, 5, TimeUnit.MINUTES);
     }
 
-    /** Na een curator-wijziging: één extra verversing, samengevoegd als er al één wacht. */
+    /**
+     * Na een curator-wijziging (ná de commit): de geraakte ids herladen, samengevoegd als er al een verversing wacht.
+     * Een logregel van een transactie die pas na deze lezing commit (een import met een lager id) mist hij; die
+     * neemt de 5-minutentik mee, net als wijzigingen die geen logregel geven.
+     */
     public void refreshSoon() {
         if (pending.compareAndSet(false, true)) {
             executor.execute(() -> {
                 pending.set(false);
-                refresh();
+                refreshTouched();
             });
         }
     }
@@ -86,7 +118,7 @@ public class StopNameCache {
      * stop_id = ?} kost evenveel als alles. Een curatornaam wint in beide views altijd voor zijn taal; de default
      * volgt alleen als het de taal van de default is. Reden, parent-general en verwijderen: {@link #refreshSoon()}.
      */
-    public void putCuratedName(long id, String lang, String value) {
+    public synchronized void putCuratedName(long id, String lang, String value) {
         if (stops.containsKey(id)) {
             stops = withName(stops, id, lang, value);
         } else if (quays.containsKey(id)) {
@@ -118,23 +150,73 @@ public class StopNameCache {
         }
     }
 
-    private void refresh() {
-        refresh(changes());
-    }
-
-    /** {@code changes} vóór het laden gelezen: wat tijdens het laden wijzigt, pakt de volgende tik op. */
+    /**
+     * {@code changes} en de log-id vóór het laden gelezen: wat tijdens het laden wijzigt, pakt de volgende tik of
+     * {@link #refreshTouched()} opnieuw op.
+     */
     private void refresh(Long changes) {
         try {
             long start = System.nanoTime();
-            quays = load("quay_id", "chb.quay_names", "NULL::text[]");
-            stops = load("stop_id", "chb.stop_names", "disagree_langs");
+            long mark = maxLogId();
+            Map<Long, Names> newQuays = load("quay_id", "chb.quay_names", "NULL::text[]", null);
+            Map<Long, Names> newStops = load("stop_id", "chb.stop_names", "disagree_langs", null);
+            synchronized (this) {
+                quays = newQuays;
+                stops = newStops;
+            }
             version.incrementAndGet();
             loadedChanges = changes;
+            logMark = mark;
             log.info("Namencache ververst: {} StopPlaces, {} quays in {} ms", stops.size(), quays.size(),
                 (System.nanoTime() - start) / 1_000_000);
         } catch (RuntimeException e) {
             log.warn("Namencache niet ververst, de vorige (of de kale naam) blijft gelden: {}", e.getMessage());
         }
+    }
+
+    private void refreshTouched() {
+        try {
+            long upto = maxLogId();
+            if (logMark < 0 || upto - logMark > MAX_TOUCHED_LOG_ROWS) {
+                refresh(changes());
+                return;
+            }
+            if (upto == logMark) {
+                return;
+            }
+            long start = System.nanoTime();
+            List<Long> stopIds = new ArrayList<>();
+            List<Long> quayIds = new ArrayList<>();
+            jdbcTemplate.query(TOUCHED_SQL, rs -> {
+                (rs.getBoolean("is_stop") ? stopIds : quayIds).add(rs.getLong("id"));
+            }, logMark, upto);
+            Map<Long, Names> newQuays = load("quay_id", "chb.quay_names", "NULL::text[]", quayIds);
+            Map<Long, Names> newStops = load("stop_id", "chb.stop_names", "disagree_langs", stopIds);
+            synchronized (this) {
+                quays = merged(quays, quayIds, newQuays);
+                stops = merged(stops, stopIds, newStops);
+            }
+            version.incrementAndGet();
+            logMark = upto;
+            log.info("Namencache bijgewerkt: {} StopPlaces, {} quays in {} ms", stopIds.size(), quayIds.size(),
+                (System.nanoTime() - start) / 1_000_000);
+        } catch (RuntimeException e) {
+            log.warn("Namencache niet bijgewerkt, de 5-minutentik leest alles opnieuw: {}", e.getMessage());
+            loadedChanges = null; // forceert die volledige lezing
+        }
+    }
+
+    /** {@code map} met de ids uit {@code ids} vervangen door {@code fresh}; een id dat de view niet meer geeft, valt weg. */
+    static Map<Long, Names> merged(Map<Long, Names> map, List<Long> ids, Map<Long, Names> fresh) {
+        Map<Long, Names> copy = new HashMap<>(map);
+        ids.forEach(copy::remove);
+        copy.putAll(fresh);
+        return copy;
+    }
+
+    private long maxLogId() {
+        Long max = jdbcTemplate.queryForObject("SELECT coalesce(max(id), 0) FROM chb.stop_change_log", Long.class);
+        return max == null ? 0 : max;
     }
 
     private Long changes() {
@@ -145,9 +227,16 @@ public class StopNameCache {
         }
     }
 
-    private Map<Long, Names> load(String idColumn, String view, String disagreeColumn) {
+    /** {@code ids} null = de hele view; anders alleen die ids (per id uitgerekend, zie ndov V194). */
+    private Map<Long, Names> load(String idColumn, String view, String disagreeColumn, List<Long> ids) {
         Map<Long, Names> result = new HashMap<>();
-        jdbcTemplate.query(SQL.formatted(idColumn, disagreeColumn, view), rs -> {
+        if (ids != null && ids.isEmpty()) {
+            return result;
+        }
+        String sql = SQL.formatted(idColumn, disagreeColumn, view)
+            + (ids == null ? "" : "WHERE " + idColumn + " = ANY(?)");
+        Object[] args = ids == null ? new Object[0] : new Object[] {ids.toArray(Long[]::new)};
+        jdbcTemplate.query(sql, rs -> {
             Map<String, String> names = new LinkedHashMap<>();
             java.sql.Array disagree = rs.getArray("disagree_langs");
             for (String pair : (String[]) rs.getArray("names").getArray()) {
@@ -156,7 +245,7 @@ public class StopNameCache {
             }
             result.put(rs.getLong("id"), new Names(names, rs.getString("default_name"), rs.getString("default_lang"),
                 rs.getString("name_reason"), rs.getString("region"), disagree == null ? List.of() : List.of((String[]) disagree.getArray())));
-        });
+        }, args);
         return result;
     }
 
