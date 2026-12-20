@@ -1541,6 +1541,12 @@ function linesPeriod(first, last) {
   return first === last ? first : t("lines.period", { from: first, to: last });
 }
 
+// Talen van een lijnnaam/bestemming (ndov V262): van de haltenamen, of de vertalingen van de bron zelf (STIB: hoofdletters).
+function linesLangs(text, fromStopNames) {
+  if (!text) return "";
+  return `<br><small class="hint-text" title="${escapeHtml(t(fromStopNames ? "lines.stopNamesHint" : "lines.feedTextHint"))}">${escapeHtml(text)}</small>`;
+}
+
 function renderLinesSection(detail) {
   if (!detail.isQuay) return "";
   const rows = detail.lines;
@@ -1560,8 +1566,8 @@ function renderLinesSection(detail) {
     <p>${escapeHtml(t("lines.summary", { trips, period: linesPeriod(first, last) }))} ${badge}</p>
     <table><thead><tr><th>${escapeHtml(t("lines.line"))}</th><th>${escapeHtml(t("lines.destination"))}</th><th>${escapeHtml(t("lines.trips"))}</th><th>${escapeHtml(t("lines.served"))}</th></tr></thead><tbody>${rows.map((r) => `
       <tr>
-        <td title="${escapeHtml([r.sourceSchema, r.transportMode].filter(Boolean).join(" · "))}"><strong>${escapeHtml(r.publicCode ?? "")}</strong> ${escapeHtml(r.lineName ?? "")}</td>
-        <td>${r.destinationFrom === "last_stop" ? `<em title="${escapeHtml(t("lines.lastStopHint"))}">${escapeHtml(r.destination ?? "")}</em>` : escapeHtml(r.destination ?? "")}${r.terminatesHere ? ` <span class="badge" title="${escapeHtml(t("lines.terminusHint"))}">${escapeHtml(t("lines.terminus"))}</span>` : ""}</td>
+        <td title="${escapeHtml([r.sourceSchema, r.transportMode].filter(Boolean).join(" · "))}"><strong>${escapeHtml(r.publicCode ?? "")}</strong> ${escapeHtml(r.lineName ?? "")}${linesLangs(r.lineNames, r.lineNameFrom === "stop_names")}</td>
+        <td>${r.destinationFrom === "last_stop" ? `<em title="${escapeHtml(t("lines.lastStopHint"))}">${escapeHtml(r.destination ?? "")}</em>` : escapeHtml(r.destination ?? "")}${r.terminatesHere ? ` <span class="badge" title="${escapeHtml(t("lines.terminusHint"))}">${escapeHtml(t("lines.terminus"))}</span>` : ""}${linesLangs(r.destinationNames, r.destinationFrom !== "headsign")}</td>
         <td>${r.trips}</td>
         <td>${escapeHtml(linesPeriod(r.firstDate, r.lastDate))}</td>
       </tr>`).join("")}
