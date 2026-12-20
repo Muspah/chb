@@ -12,6 +12,8 @@ import java.util.List;
  * {@code stationSource} (V243): curated (nl_chb_stop_place op de StopPlace) | uic; {@code stationLink}/{@code stationLinkStatus}:
  * de gecureerde waarde en wat het NL CHB ervan zegt.
  * {@code servedBy}: onze feeds en de NL-data-eigenaars die de quay bedienen; {@code nlSprRefs}: NL-ritten via ons BE:SPR-id.
+ * {@code nlPlatformId} (V257): het EPIAP-perron dat de export voor een treinperron schrijft (op perroncode, zonder koppeling);
+ * {@code nlInEpiap}: de gekoppelde NL-quay staat in de NeTEx van het NL CHB (anders be_spr_fallback).
  * {@code values}: de element_property-waarden met bron nlchb, alleen in het haltedetail (overzicht: leeg).
  */
 public record NlChbLink(long quayId, long stopId, String quayName, String transportMode, boolean served, boolean onNlSoil,
@@ -19,7 +21,8 @@ public record NlChbLink(long quayId, long stopId, String quayName, String transp
                         String linkOrigin, String nlQuayId, String nlStopPlaceId, String nlCountry, String nlStatus,
                         String nlName, BigDecimal distanceM, List<String> servedBy, int nlJourneys,
                         int nlSprRefs, String export, String nlStationId, String uic, int uicCount,
-                        String stationSource, String stationLink, String stationLinkStatus, List<Value> values) {
+                        String stationSource, String stationLink, String stationLinkStatus, String nlPlatformId,
+                        boolean nlInEpiap, List<Value> values) {
 
     public record Value(String key, String value, LocalDate observedAt) {
     }
@@ -27,6 +30,6 @@ public record NlChbLink(long quayId, long stopId, String quayName, String transp
     public NlChbLink withValues(List<Value> values) {
         return new NlChbLink(quayId, stopId, quayName, transportMode, served, onNlSoil, state, uses, nlchbKeys, links,
             nlQuayCode, linkOrigin, nlQuayId, nlStopPlaceId, nlCountry, nlStatus, nlName, distanceM, servedBy, nlJourneys,
-            nlSprRefs, export, nlStationId, uic, uicCount, stationSource, stationLink, stationLinkStatus, values);
+            nlSprRefs, export, nlStationId, uic, uicCount, stationSource, stationLink, stationLinkStatus, nlPlatformId, nlInEpiap, values);
     }
 }

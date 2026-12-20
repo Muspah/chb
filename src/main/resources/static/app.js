@@ -1377,6 +1377,7 @@ function nlExportBadge(row) {
 function nlChbFacts(r) {
   return [r.servedBy.length ? t("nlChb.servedBy") + " " + r.servedBy.join(", ") : null,
     r.nlJourneys ? t("nlChb.nlJourneys", { n: r.nlJourneys, spr: r.nlSprRefs }) : null,
+    r.nlQuayId && !r.nlInEpiap ? t("nlChb.notInEpiap") : null,
     r.distanceM > NL_FAR_M ? t("nlChb.far") : null,
     r.uicCount > 1 ? t("nlChb.uics", { n: r.uicCount }) : null].filter(Boolean);
 }
@@ -1397,7 +1398,7 @@ function renderNlChbSection(detail) {
   const r = rows[0];
   const row = (label, value) => value == null || value === "" ? "" : `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd>`;
   const link = r.state === "station" || r.stationSource === "curated"
-    ? `<dl>${row(t("nlChb.station"), r.nlStationId ?? r.stationLink)}
+    ? `<dl>${row(t("nlChb.station"), r.nlStationId ?? r.stationLink)}${row(t("nlChb.quay"), r.nlPlatformId)}
         ${row(t("nlChb.stationSource"), r.stationSource ? t("nlChb.stationSource." + r.stationSource) : null)}
         ${r.stationSource === "curated" ? row(t("nlChb.status"), r.stationLinkStatus) : ""}${row("UIC", r.uic)}</dl>`
     : r.state === "missing"
@@ -3443,7 +3444,7 @@ async function openNlChbDialog() {
       li.className = "report-item";
       li.innerHTML = `${escapeHtml(r.quayName)} ${nlChbBadge(r)} ${nlExportBadge(r)} ${r.transportMode ? modeBadge(r.transportMode) : ""}
         <span class="hint-text">· ${escapeHtml(t(r.served ? "nlChb.servedShort" : "nlChb.notServedShort"))}</span>
-        <div class="report-item-sub">${escapeHtml([r.nlName, r.nlQuayId ?? r.nlQuayCode ?? r.nlStationId, r.nlStatus !== "available" ? r.nlStatus : null,
+        <div class="report-item-sub">${escapeHtml([r.nlName, r.nlPlatformId ?? r.nlQuayId ?? r.nlQuayCode ?? r.nlStationId, r.nlStatus !== "available" ? r.nlStatus : null,
           r.distanceM != null ? t("nlChb.meters", { m: r.distanceM }) : null, ...nlChbFacts(r)].filter(Boolean).join(" · "))}</div>`;
       li.addEventListener("click", () => {
         closeDialog();
