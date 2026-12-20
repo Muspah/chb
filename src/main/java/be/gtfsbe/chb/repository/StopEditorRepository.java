@@ -1,10 +1,12 @@
 package be.gtfsbe.chb.repository;
 
 import be.gtfsbe.chb.dto.CreateStopRequest;
+import be.gtfsbe.chb.dto.Epiap;
 import be.gtfsbe.chb.dto.GroupStopsRequest;
 import be.gtfsbe.chb.dto.UpdateStopRequest;
 import be.gtfsbe.chb.service.EditorTransactionRunner;
 import be.gtfsbe.chb.web.CuratorActionException;
+import be.gtfsbe.chb.web.InvalidRequestException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -231,7 +233,15 @@ public class StopEditorRepository {
 
     /** Curated EPIAP-waarde (ndov V230); datatype, verplichte note en datum controleert de database (UC008). */
     public void setCuratedProperty(String currentUser, long elementId, String key, String value, java.time.LocalDate observedAt, String note) {
-        call(currentUser, "SELECT chb.set_curated_property(?, ?, ?, ?, ?)", elementId, key, value, observedAt, note);
+        runner.runAs(currentUser, jdbc -> {
+            // Een key die de stop-export niet schrijft, laat die 's nachts hard falen (ndov EpiapData): hier al weigeren.
+            String netexClass = jdbc.queryForObject("SELECT chb.epiap_element_class(?)", String.class, elementId);
+            if (netexClass != null && !Epiap.exported(netexClass, key)) {
+                throw new InvalidRequestException(key + " on a " + netexClass + " is not written by the stop export yet");
+            }
+            jdbc.query("SELECT chb.set_curated_property(?, ?, ?, ?, ?)", rs -> { }, elementId, key, value, observedAt, note);
+            return null;
+        });
     }
 
     public void deleteCuratedProperty(String currentUser, long elementId, String key) {

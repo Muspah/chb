@@ -1119,6 +1119,7 @@ function renderPanel(detail, history) {
     ${detail.kind === "general" && detail.transportMode && !detail.otherTransportModes?.length ? `<p class="error-text">${escapeHtml(t("panel.generalSingleMode"))} ${helpLink("general")}</p>` : ""}
     ${renderLocalitySection(detail)}
     ${renderNlChbSection(detail)}
+    ${detail.isQuay ? collapsibleSection("epiap", t("epiapPanel.heading"), `<div id="epiap-panel"><p class="hint-text">${escapeHtml(t("common.loading"))}</p></div>`) : ""}
     ${renderLinesSection(detail)}
     ${renderExportHiddenSection(detail)}
     <dl>
@@ -1173,7 +1174,111 @@ function renderPanel(detail, history) {
     selectStop(Number(a.dataset.id));
   }));
   wireExportHidden(detail);
+  wireEpiapPanel(detail);
   showCameraSuggestion(detail);
+}
+
+// EPIAP per quay (ndov V224-V230): alle keys die de export schrijft, per bron; een curator zet een curated waarde
+// (wint van elke bron, behalve een limitation op NL-grond: daar beslist het NL CHB, V246). Geladen bij openklappen.
+const epiapPanelState = { all: false };
+function wireEpiapPanel(detail) {
+  const details = document.querySelector('#panel-content details[data-section="epiap"]');
+  if (!details) return;
+  let loaded = false;
+  const maybeLoad = () => { if (details.open && !loaded) { loaded = true; loadEpiapPanel(document.getElementById("epiap-panel"), detail); } };
+  details.addEventListener("toggle", maybeLoad);
+  maybeLoad();
+}
+
+function renderEpiapPanel(box, detail, data) {
+  const today = new Date().toISOString().slice(0, 10);
+  const fmt = (v) => (v ?? "").replaceAll(",", ", ");
+  const input = (k, current) => {
+    const options = (vals) => vals.map((v) => `<option${v === current ? " selected" : ""}>${escapeHtml(v)}</option>`).join("");
+    switch (k.datatype) {
+      case "limitation": return `<select name="value">${options(["true", "false", "unknown", ...(k.netexClass === "Quay" ? [] : ["partial"])])}</select>`;
+      case "boolean": return `<select name="value">${options(["true", "false"])}</select>`;
+      case "enum": return `<select name="value">${options(k.enumValues)}</select>`;
+      case "enum_list": {
+        const chosen = new Set((current ?? "").split(","));
+        return `<select name="value" multiple size="${Math.min(6, k.enumValues.length)}">${k.enumValues.map((v) =>
+          `<option${chosen.has(v) ? " selected" : ""}>${escapeHtml(v)}</option>`).join("")}</select>`;
+      }
+      case "integer": return `<input name="value" type="number" step="1" required value="${escapeHtml(current ?? "")}">`;
+      case "length_m": return `<input name="value" type="number" step="0.01" min="0" required value="${escapeHtml(current ?? "")}" title="m">`;
+      case "decimal": return `<input name="value" type="number" step="any" required value="${escapeHtml(current ?? "")}">`;
+      default: return `<input name="value" required value="${escapeHtml(current ?? "")}">`;
+    }
+  };
+  const sections = data.elements.map((element) => {
+    const keys = data.keys.filter((k) => k.netexClass === element.netexClass);
+    const rows = keys.map((k) => {
+      const values = data.values.filter((v) => v.elementId === element.id && v.key === k.key);
+      const pub = element.netexClass === "Quay" && k.datatype === "limitation"
+        ? (data.published[k.key] ? { value: data.published[k.key].split("|")[0], source: data.published[k.key].split("|")[1] } : { value: "unknown", source: "-" })
+        : values[0];
+      if (!epiapPanelState.all && !values.length && !k.minimal) return "";
+      const curated = values.find((v) => v.source === "curated");
+      const sources = values.map((v) => `${v.source}: ${fmt(v.value)}${v.observedAt ? ` (${v.observedAt})` : ""}`).join(" · ");
+      return `<tr>
+        <td${k.minimal ? ' class="epiap-minimal"' : ""}>${escapeHtml(k.key)}</td>
+        <td>${pub ? `<strong>${escapeHtml(fmt(pub.value))}</strong> <span class="hint-text">(${escapeHtml(pub.source)})</span>` : '<span class="hint-text">-</span>'}</td>
+        <td class="hint-text">${escapeHtml(sources)}${curated ? `<br>${escapeHtml([curated.note, t("place.curatedBy", { by: curated.updatedBy, date: curated.observedAt })].join(" · "))}` : ""}</td>
+        <td>${state.me.curator ? `<button type="button" class="secondary epiap-edit">${escapeHtml(t("epiapPanel.edit"))}</button>` : ""}</td>
+      </tr>
+      ${state.me.curator ? `<tr class="epiap-form-row" hidden><td colspan="4">
+        <form class="prefix-form" data-element="${element.id}" data-key="${escapeHtml(k.key)}">
+          ${input(k, curated?.value ?? pub?.value)}
+          <input type="date" name="observedAt" required max="${today}" value="${today}" title="${escapeHtml(t("epiap.observedAt"))}">
+          <input name="note" required placeholder="${escapeHtml(t("epiap.note"))}">
+          <button type="submit">${escapeHtml(t("epiap.set"))}</button>
+          ${curated ? `<button type="button" class="secondary epiap-undo">${escapeHtml(t("epiap.removeCurated"))}</button>` : ""}
+          <span class="error-text"></span>
+        </form></td></tr>` : ""}`;
+    }).join("");
+    const heading = element.netexClass === "Quay" ? "" : `<h4>${escapeHtml(element.netexClass)} ${element.id}</h4>`;
+    return `${heading}<table class="epiap-table"><tbody>${rows || `<tr><td class="hint-text">${escapeHtml(t("epiap.none"))}</td></tr>`}</tbody></table>`;
+  }).join("");
+  box.innerHTML = `<p class="hint-text">${escapeHtml(t("epiapPanel.hint"))}</p>
+    <label class="hint-text"><input type="checkbox" id="epiap-all"${epiapPanelState.all ? " checked" : ""}> ${escapeHtml(t("epiapPanel.allKeys"))}</label>
+    ${sections}`;
+  box.querySelector("#epiap-all").addEventListener("change", (event) => {
+    epiapPanelState.all = event.target.checked;
+    renderEpiapPanel(box, detail, data);
+  });
+  box.querySelectorAll(".epiap-edit").forEach((btn) => btn.addEventListener("click", () => {
+    const formRow = btn.closest("tr").nextElementSibling;
+    formRow.hidden = !formRow.hidden;
+  }));
+  box.querySelectorAll("form[data-key]").forEach((form) => {
+    const url = `/api/elements/${form.dataset.element}/curated/${encodeURIComponent(form.dataset.key)}`;
+    const errorEl = form.querySelector(".error-text");
+    const send = async (options) => {
+      errorEl.textContent = "";
+      try {
+        await apiFetch(url, options);
+        loadEpiapPanel(box, detail);
+      } catch (e) {
+        showActionError(errorEl, e);
+      }
+    };
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const v = form.elements.value;
+      const value = v.multiple ? [...v.selectedOptions].map((o) => o.value).join(",") : v.value;
+      send({ method: "PUT", body: JSON.stringify({ value, observedAt: form.elements.observedAt.value, note: form.elements.note.value }) });
+    });
+    form.querySelector(".epiap-undo")?.addEventListener("click", () => send({ method: "DELETE" }));
+  });
+}
+
+async function loadEpiapPanel(box, detail) {
+  try {
+    const data = await apiFetch(`/api/stops/${detail.id}/epiap`);
+    if (box.isConnected) renderEpiapPanel(box, detail, data);
+  } catch (e) {
+    box.innerHTML = `<p class="error-text">${escapeHtml(e.message)}</p>`;
+  }
 }
 
 // Street View bij een quay. Attribuut streetview = "lat,lon,heading,pitch[,fov[,pano,jjjj-mm]]" (curator richt het panorama) of "none"

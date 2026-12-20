@@ -1334,3 +1334,7 @@ button, input, select {
 .prefix-row, .missing-place { overflow-wrap: anywhere; }
 .prefix-row select { max-width: 100%; }
 #dialog-box #prefix-operator { width: auto; }
+
+/* EPIAP per quay: §6.5-minimum keys gemarkeerd, lijstwaarden mogen breken */
+.epiap-table td { vertical-align: top; overflow-wrap: anywhere; }
+.epiap-minimal::after { content: " *"; color: var(--accent-500); }

@@ -131,6 +131,11 @@ public class PublicStopController {
     }
 
     /** Lijnen die de quay bedienen, met bestemming en rijperiode (ndov V232, chb#39); een StopPlace: leeg. */
+    @GetMapping("/api/stops/{id}/epiap")
+    public Epiap.QuayPanel epiap(@PathVariable long id) {
+        return repository.findQuayEpiap(id).orElseThrow(() -> new StopNotFoundException(id));
+    }
+
     @GetMapping("/api/stops/{id}/lines")
     public List<QuayLine> lines(@PathVariable long id) {
         if (!repository.exists(id)) {

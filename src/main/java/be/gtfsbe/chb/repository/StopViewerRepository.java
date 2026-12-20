@@ -1192,6 +1192,52 @@ public class StopViewerRepository {
                 rs.getObject("observed_at", java.time.LocalDate.class), rs.getString("updated_by")));
     }
 
+    /**
+     * Alle EPIAP-waarden van een live quay en zijn site-elementen, per bron (beste rang eerst), met de registry-keys die
+     * de export schrijft. Feeds (GTFS, OpenStation) en de gepubliceerde limitation komen uit de V228-views, zodat
+     * paneel en export dezelfde winnaar tonen (ook de NL-grondregel van V246). Leeg als {@code id} geen live quay is.
+     */
+    public Optional<Epiap.QuayPanel> findQuayEpiap(long id) {
+        List<Epiap.Element> elements = jdbcTemplate.query("""
+            SELECT id, 'Quay' AS netex_class, 0 AS ord FROM chb.quay WHERE id = ? AND merged_into_id IS NULL AND disabled_at IS NULL
+            UNION ALL
+            SELECT e.id, e.netex_class, 1 FROM chb.site_element e
+            WHERE e.quay_id = ? AND e.disabled_at IS NULL AND EXISTS (SELECT 1 FROM chb.quay q WHERE q.id = e.quay_id
+                  AND q.merged_into_id IS NULL AND q.disabled_at IS NULL)
+            ORDER BY ord, id
+            """, (rs, rowNum) -> new Epiap.Element(rs.getLong("id"), rs.getString("netex_class")), id, id);
+        if (elements.isEmpty()) return Optional.empty();
+        Set<String> classes = elements.stream().map(Epiap.Element::netexClass).collect(Collectors.toSet());
+        String[] wanted = classes.stream().flatMap(c -> Epiap.EXPORT_KEYS.getOrDefault(c, List.of()).stream().map(k -> c + "." + k))
+            .toArray(String[]::new);
+        Map<String, Epiap.Key> byName = new HashMap<>();
+        jdbcTemplate.query("SELECT netex_class, key, datatype, enum_values, minimal FROM chb.epiap_key WHERE netex_class || '.' || key = ANY (?)",
+            rs -> {
+                byName.put(rs.getString("netex_class") + "." + rs.getString("key"), new Epiap.Key(rs.getString("netex_class"),
+                    rs.getString("key"), rs.getString("datatype"), textArray(rs, "enum_values"), rs.getBoolean("minimal")));
+            }, (Object) wanted);
+        List<Epiap.Key> keys = Arrays.stream(wanted).map(byName::get).filter(java.util.Objects::nonNull).toList();
+        Long[] ids = elements.stream().map(Epiap.Element::id).toArray(Long[]::new);
+        List<Epiap.Value> values = jdbcTemplate.query("""
+            SELECT p.element_id, p.key, p.source, r.rank, p.observed_at, p.note, p.updated_by,
+                   coalesce(p.value_bool::text, p.value_num::text, p.value_text, array_to_string(p.value_list, ','),
+                            p.value_interval::text) AS value
+            FROM chb.element_property p JOIN chb.epiap_source r USING (source)
+            WHERE p.element_id = ANY (?)
+            UNION ALL
+            SELECT c.element_id, c.key, c.source, c.rank, c.observed_at, NULL, NULL, c.value
+            FROM chb.epiap_limitation_candidate c   -- de bronnen die uit hun eigen tabel komen, niet uit element_property
+            WHERE c.element_id = ? AND c.netex_class = 'Quay' AND c.source IN ('gtfs', 'openstation')
+            ORDER BY rank
+            """, (rs, rowNum) -> new Epiap.Value(rs.getLong("element_id"), rs.getString("key"), rs.getString("source"),
+                rs.getString("value"), rs.getObject("observed_at", java.time.LocalDate.class), rs.getString("note"),
+                rs.getString("updated_by")), (Object) ids, id);
+        Map<String, String> published = new HashMap<>();
+        jdbcTemplate.query("SELECT key, value, source FROM chb.epiap_limitation_own WHERE element_id = ? AND netex_class = 'Quay'",
+            rs -> { published.put(rs.getString("key"), rs.getString("value") + "|" + rs.getString("source")); }, id);
+        return Optional.of(new Epiap.QuayPanel(keys, elements, values, published));
+    }
+
     /** chb.epiap_curation_check (ndov V229): curated waarden om opnieuw te bekijken; hoort leeg te zijn. */
     public List<Epiap.CurationCheck> findEpiapCurationChecks() {
         return jdbcTemplate.query("""

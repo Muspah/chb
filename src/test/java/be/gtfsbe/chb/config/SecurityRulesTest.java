@@ -47,6 +47,7 @@ class SecurityRulesTest {
         "GET,    /api/stops/1/locality,         404, 404, 404",
         "GET,    /api/stops/1/nl-chb,           404, 404, 404",
         "GET,    /api/stops/1/lines,            404, 404, 404",
+        "GET,    /api/stops/1/epiap,            404, 404, 404",
         "GET,    /api/review/nl-chb,            401, 403, 404",
         "GET,    /api/review/export-hidden,     401, 403, 404",
         "GET,    /api/review/places/11002Y,     401, 403, 404",
