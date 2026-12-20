@@ -1567,7 +1567,7 @@ function renderLinesSection(detail) {
     <table><thead><tr><th>${escapeHtml(t("lines.line"))}</th><th>${escapeHtml(t("lines.destination"))}</th><th>${escapeHtml(t("lines.trips"))}</th><th>${escapeHtml(t("lines.served"))}</th></tr></thead><tbody>${rows.map((r) => `
       <tr>
         <td title="${escapeHtml([r.sourceSchema, r.transportMode].filter(Boolean).join(" · "))}"><strong>${escapeHtml(r.publicCode ?? "")}</strong> ${escapeHtml(r.lineName ?? "")}${linesLangs(r.lineNames, r.lineNameFrom === "stop_names")}</td>
-        <td>${r.destinationFrom === "last_stop" ? `<em title="${escapeHtml(t("lines.lastStopHint"))}">${escapeHtml(r.destination ?? "")}</em>` : escapeHtml(r.destination ?? "")}${r.terminatesHere ? ` <span class="badge" title="${escapeHtml(t("lines.terminusHint"))}">${escapeHtml(t("lines.terminus"))}</span>` : ""}${linesLangs(r.destinationNames, r.destinationFrom !== "headsign")}</td>
+        <td>${r.destinationFrom === "last_stop" ? `<em title="${escapeHtml(t("lines.lastStopHint"))}">${escapeHtml(r.destination ?? "")}</em>` : escapeHtml(r.destination ?? "")}${r.terminatesHere ? ` <span class="badge" title="${escapeHtml(t("lines.terminusHint"))}">${escapeHtml(t("lines.terminus"))}</span>` : ""}${linesLangs(r.destinationNames, r.destinationFrom !== "headsign")}${r.via ? `<br>${escapeHtml(t("lines.via", { via: r.via }))}${linesLangs(r.viaNames, true)}` : ""}</td>
         <td>${r.trips}</td>
         <td>${escapeHtml(linesPeriod(r.firstDate, r.lastDate))}</td>
       </tr>`).join("")}

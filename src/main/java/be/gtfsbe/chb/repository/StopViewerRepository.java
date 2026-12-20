@@ -1038,20 +1038,21 @@ public class StopViewerRepository {
     }
 
     /**
-     * chb.quay_lines (ndov V232/V262, chb#39): lijnen, bestemmingen en rijperiode van een quay; ~60 ms voor de drukste
+     * chb.quay_lines (ndov V232/V262/V263, chb#39): lijnen, bestemmingen en rijperiode van een quay; ~60 ms voor de drukste
      * quay. Lijnnaam en bestemming zoals de exports ze publiceren (STIB-sleutel -> haltenamen), met hun talen.
      */
     public List<QuayLine> findQuayLines(long quayId) {
         return jdbcTemplate.query("""
                 SELECT ql.*,
                        (SELECT string_agg(key || ': ' || value, ' · ' ORDER BY key) FROM jsonb_each_text(ql.line_names)) AS line_names_text,
-                       (SELECT string_agg(key || ': ' || value, ' · ' ORDER BY key) FROM jsonb_each_text(ql.destination_names)) AS destination_names_text
+                       (SELECT string_agg(key || ': ' || value, ' · ' ORDER BY key) FROM jsonb_each_text(ql.destination_names)) AS destination_names_text,
+                       (SELECT string_agg(key || ': ' || value, ' · ' ORDER BY key) FROM jsonb_each_text(ql.via_names)) AS via_names_text
                 FROM chb.quay_lines(?) ql
                 """, (rs, rowNum) -> new QuayLine(
             rs.getLong("line_id"), rs.getString("source_schema"), rs.getString("public_code"), rs.getString("line_name"),
             rs.getString("line_names_text"), rs.getString("line_name_from"),
             rs.getString("transport_mode"), rs.getString("destination"), rs.getString("destination_names_text"),
-            rs.getString("destination_from"),
+            rs.getString("destination_from"), rs.getString("via"), rs.getString("via_names_text"),
             rs.getBoolean("terminates_here"), rs.getLong("trips"), rs.getObject("first_date", java.time.LocalDate.class),
             rs.getObject("last_date", java.time.LocalDate.class)), quayId);
     }
