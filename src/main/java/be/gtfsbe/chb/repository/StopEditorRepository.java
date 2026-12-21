@@ -11,6 +11,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -60,8 +61,13 @@ public class StopEditorRepository {
         runner.runAs(currentUser, jdbc -> {
             String oldName = jdbc.query("SELECT name FROM chb.stop WHERE id = ? AND kind = 'general'",
                 rs -> rs.next() ? rs.getString(1) : null, id);
+            Long[] stops = stopsOf(jdbc, id, r.parentId());  // a quay move touches its old and its new StopPlace
+            Set<Long> brokenBefore = unusableNames(jdbc, stops).keySet();
             jdbc.query("SELECT chb.update_stop(?, ?, ?, ?, ?::bigint)", rs -> { },
                 id, r.name(), r.stopType(), r.publicCode(), r.parentId());
+            Long[] after = java.util.stream.Stream.concat(java.util.Arrays.stream(stops),
+                java.util.Arrays.stream(stopsOf(jdbc, id, r.parentId()))).distinct().toArray(Long[]::new);
+            failIfNamesBroken(jdbc, after, brokenBefore);
             if (oldName != null && r.name() != null && !oldName.equals(r.name().strip())) {
                 ensureGeneralName(jdbc, id, r.name().strip());
             }
@@ -78,7 +84,7 @@ public class StopEditorRepository {
     }
 
     public void upsertAttribute(String currentUser, long stopId, String key, String value) {
-        call(currentUser, "SELECT chb.set_attribute(?, ?, ?)", stopId, key, value);
+        callGuarded(currentUser, key, stopId, "SELECT chb.set_attribute(?, ?, ?)", stopId, key, value);
         Matcher m = NAME_KEY.matcher(key);
         if (m.matches() && value != null && !value.isEmpty()) {
             names.putCuratedName(stopId, m.group(1), value);
@@ -86,7 +92,7 @@ public class StopEditorRepository {
     }
 
     public void deleteAttribute(String currentUser, long stopId, String key) {
-        call(currentUser, "SELECT chb.delete_attribute(?, ?)", stopId, key);
+        callGuarded(currentUser, key, stopId, "SELECT chb.delete_attribute(?, ?)", stopId, key);
     }
 
     /** Plaatsnamen (ndov V221): de functies weigeren een onbekende code, een andere taal, een lege naam (UC002/UC008). */
@@ -120,7 +126,13 @@ public class StopEditorRepository {
 
     /** Quay → quay (het bronnen-duplicaat-geval); voor "dezelfde plek, aparte perrons" is er {@link #groupStops}. */
     public void mergeQuays(String currentUser, long sourceId, long targetId) {
-        call(currentUser, "SELECT chb.merge_quays(?, ?)", sourceId, targetId);
+        runner.runAs(currentUser, jdbc -> {
+            Long[] stops = stopsOf(jdbc, sourceId, targetId);
+            Set<Long> brokenBefore = unusableNames(jdbc, stops).keySet();
+            jdbc.query("SELECT chb.merge_quays(?, ?)", rs -> { }, sourceId, targetId);
+            failIfNamesBroken(jdbc, stops, brokenBefore);
+            return null;
+        });
     }
 
     public long groupStops(String currentUser, GroupStopsRequest r) {
@@ -129,11 +141,17 @@ public class StopEditorRepository {
         String ids = r.stopIds() == null ? null
             : r.stopIds().stream().map(String::valueOf).collect(Collectors.joining(",", "{", "}"));
         return runner.runAs(currentUser, jdbc -> {
+            // Quay level: the StopPlaces the quays come from, read before group_stops moves them (and merges the wrappers).
+            String sourceStops = jdbc.queryForObject(
+                "SELECT coalesce(array_agg(DISTINCT stop_id), '{}')::text FROM chb.quay WHERE id = ANY (?::bigint[])", String.class, ids);
             long id = jdbc.queryForObject(
                 "SELECT chb.group_stops(?, ?, ?::numeric, ?::numeric, ?::bigint[], ?)", Long.class,
                 r.name(), r.stopType(), r.lat(), r.lon(), ids, r.allowDuplicateName());
             if (Boolean.TRUE.equals(jdbc.queryForObject("SELECT kind = 'general' FROM chb.stop WHERE id = ?", Boolean.class, id))) {
                 ensureGeneralName(jdbc, id, r.name().strip());
+            } else {
+                inheritNames(jdbc, id, sourceStops, r.name().strip());
+                failIfNamesBroken(jdbc, new Long[] {id}, Set.of());
             }
             return id;
         });
@@ -176,6 +194,80 @@ public class StopEditorRepository {
                 "Taalgebied " + (region == null ? "onbekend" : region) + ". Geef de kinderen eerst dezelfde name_<taal>"
                     + " (Brussel: name_fr én name_nl) en probeer dan opnieuw.", null, null);
         }
+    }
+
+    /**
+     * A new monomodal StopPlace (group_stops) has no name_<lang>; in Brussels chb.stop_names then gives bru_disagree
+     * as soon as its quays disagree (STIB vs De Lijn) and both exports refuse (2026-12-21: 20 stops). Take name_<lang>
+     * from the StopPlaces its quays came from, but only a value that is literally the typed name or one of its
+     * " / " parts ("Carrefour Stalle / Kruispunt Stalle", "Bervoets"), and only when that leaves one value per
+     * language: never a guess. Anything else is left to {@link #failIfNamesBroken}.
+     */
+    private static void inheritNames(JdbcTemplate jdbc, long id, String sourceStops, String name) {
+        jdbc.query("""
+            SELECT chb.set_attribute(?, key, min(value)) FROM chb.stop_attribute
+            WHERE stop_id = ANY (?::bigint[]) AND key ~ '^name_[a-z]{2,3}$'
+              AND value = ANY (string_to_array(?, ' / ') || ?::text)
+            GROUP BY key HAVING count(DISTINCT value) = 1""", rs -> { }, id, sourceStops, name, name);
+    }
+
+    /** The StopPlaces these ids are or hang under (a quay -> its StopPlace); nulls and unknown ids drop out. */
+    private static Long[] stopsOf(JdbcTemplate jdbc, Long... ids) {
+        String in = java.util.Arrays.stream(ids).filter(java.util.Objects::nonNull).map(String::valueOf)
+            .collect(Collectors.joining(",", "{", "}"));
+        List<Long> out = jdbc.queryForList("""
+            SELECT DISTINCT coalesce(s.id, q.stop_id) FROM unnest(?::bigint[]) x(id)
+            LEFT JOIN chb.stop s ON s.id = x.id LEFT JOIN chb.quay q ON q.id = x.id
+            WHERE coalesce(s.id, q.stop_id) IS NOT NULL""", Long.class, in);
+        return out.toArray(new Long[0]);
+    }
+
+    /** Live StopPlaces among {@code stops} whose name the exports refuse (ndov StopNames.read), with the reason. */
+    private static Map<Long, String> unusableNames(JdbcTemplate jdbc, Long[] stops) {
+        Map<Long, String> out = new java.util.TreeMap<>();
+        if (stops.length == 0) return out;
+        String in = java.util.Arrays.stream(stops).map(String::valueOf).collect(Collectors.joining(",", "{", "}"));
+        jdbc.query("""
+            SELECT x.id, coalesce(n.name_reason, 'no_default_name') FROM unnest(?::bigint[]) x(id)
+            LEFT JOIN chb.stop_names n ON n.stop_id = x.id
+            WHERE (n.default_name IS NULL OR btrim(n.default_name) = '' OR n.name_reason = ANY (?::text[]))
+              AND EXISTS (SELECT 1 FROM chb.stop c
+                          JOIN chb.quay q ON q.stop_id = c.id AND q.merged_into_id IS NULL AND q.disabled_at IS NULL
+                          WHERE (c.id = x.id OR c.parent_id = x.id) AND c.merged_into_id IS NULL AND c.disabled_at IS NULL)""",
+            rs -> { out.put(rs.getLong(1), rs.getString(2)); },
+            in, UNUSABLE_REASONS.stream().collect(Collectors.joining(",", "{", "}")));
+        return out;
+    }
+
+    /**
+     * No action may leave a live StopPlace with a name the exports refuse, unless it was already so (then the
+     * curator is mid-repair, one language at a time): roll back with the reason instead of failing the next export.
+     */
+    private static void failIfNamesBroken(JdbcTemplate jdbc, Long[] stops, Set<Long> brokenBefore) {
+        Map<Long, String> broken = unusableNames(jdbc, stops);
+        broken.keySet().removeAll(brokenBefore);
+        if (!broken.isEmpty()) {
+            throw new CuratorActionException(HttpStatus.BAD_REQUEST, "UC008",
+                "Geen bruikbare naam meer voor StopPlace " + broken + ": de export zou weigeren.",
+                "Zet eerst name_<taal> (Brussel: name_fr én name_nl) op de betrokken StopPlace. Bij groeperen: op een"
+                    + " bronhalte, en geef de nieuwe halte als naam \"fr / nl\" of één naam voor beide talen; die neemt"
+                    + " hij dan over.", broken.keySet().iterator().next(), null);
+        }
+    }
+
+    /** Like {@link #call}, but a name_<lang> change is checked by {@link #failIfNamesBroken}. */
+    private void callGuarded(String currentUser, String key, long id, String sql, Object... args) {
+        if (!NAME_KEY.matcher(key == null ? "" : key).matches()) {
+            call(currentUser, sql, args);
+            return;
+        }
+        runner.runAs(currentUser, jdbc -> {
+            Long[] stops = stopsOf(jdbc, id);
+            Set<Long> brokenBefore = unusableNames(jdbc, stops).keySet();
+            jdbc.query(sql, rs -> { }, args);
+            failIfNamesBroken(jdbc, stops, brokenBefore);
+            return null;
+        });
     }
 
     public void recomputeLocation(String currentUser, long id) {
