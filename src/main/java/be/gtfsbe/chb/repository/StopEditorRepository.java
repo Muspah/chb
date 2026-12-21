@@ -62,7 +62,7 @@ public class StopEditorRepository {
             String oldName = jdbc.query("SELECT name FROM chb.stop WHERE id = ? AND kind = 'general'",
                 rs -> rs.next() ? rs.getString(1) : null, id);
             Long[] stops = stopsOf(jdbc, id, r.parentId());  // a quay move touches its old and its new StopPlace
-            Set<Long> brokenBefore = unusableNames(jdbc, stops).keySet();
+            Set<String> brokenBefore = unusableNames(jdbc, stops).keySet();
             jdbc.query("SELECT chb.update_stop(?, ?, ?, ?, ?::bigint)", rs -> { },
                 id, r.name(), r.stopType(), r.publicCode(), r.parentId());
             Long[] after = java.util.stream.Stream.concat(java.util.Arrays.stream(stops),
@@ -128,7 +128,7 @@ public class StopEditorRepository {
     public void mergeQuays(String currentUser, long sourceId, long targetId) {
         runner.runAs(currentUser, jdbc -> {
             Long[] stops = stopsOf(jdbc, sourceId, targetId);
-            Set<Long> brokenBefore = unusableNames(jdbc, stops).keySet();
+            Set<String> brokenBefore = unusableNames(jdbc, stops).keySet();
             jdbc.query("SELECT chb.merge_quays(?, ?)", rs -> { }, sourceId, targetId);
             failIfNamesBroken(jdbc, stops, brokenBefore);
             return null;
@@ -222,36 +222,47 @@ public class StopEditorRepository {
         return out.toArray(new Long[0]);
     }
 
-    /** Live StopPlaces among {@code stops} whose name the exports refuse (ndov StopNames.read), with the reason. */
-    private static Map<Long, String> unusableNames(JdbcTemplate jdbc, Long[] stops) {
-        Map<Long, String> out = new java.util.TreeMap<>();
+    /**
+     * Live StopPlaces among {@code stops}, and the live quays under them (or under their children), whose name the
+     * exports refuse (ndov StopNames.read over chb.stop_names / chb.quay_names), keyed "StopPlace id" / "Quay id".
+     */
+    private static Map<String, String> unusableNames(JdbcTemplate jdbc, Long[] stops) {
+        Map<String, String> out = new java.util.TreeMap<>();
         if (stops.length == 0) return out;
         String in = java.util.Arrays.stream(stops).map(String::valueOf).collect(Collectors.joining(",", "{", "}"));
+        String reasons = UNUSABLE_REASONS.stream().collect(Collectors.joining(",", "{", "}"));
         jdbc.query("""
-            SELECT x.id, coalesce(n.name_reason, 'no_default_name') FROM unnest(?::bigint[]) x(id)
+            SELECT 'StopPlace ' || x.id, coalesce(n.name_reason, 'no_default_name') FROM unnest(?::bigint[]) x(id)
             LEFT JOIN chb.stop_names n ON n.stop_id = x.id
             WHERE (n.default_name IS NULL OR btrim(n.default_name) = '' OR n.name_reason = ANY (?::text[]))
               AND EXISTS (SELECT 1 FROM chb.stop c
                           JOIN chb.quay q ON q.stop_id = c.id AND q.merged_into_id IS NULL AND q.disabled_at IS NULL
-                          WHERE (c.id = x.id OR c.parent_id = x.id) AND c.merged_into_id IS NULL AND c.disabled_at IS NULL)""",
-            rs -> { out.put(rs.getLong(1), rs.getString(2)); },
-            in, UNUSABLE_REASONS.stream().collect(Collectors.joining(",", "{", "}")));
+                          WHERE (c.id = x.id OR c.parent_id = x.id) AND c.merged_into_id IS NULL AND c.disabled_at IS NULL)
+            UNION ALL
+            SELECT 'Quay ' || q.id, coalesce(n.name_reason, 'no_default_name') FROM chb.quay q
+            JOIN chb.stop c ON c.id = q.stop_id
+            LEFT JOIN chb.quay_names n ON n.quay_id = q.id
+            WHERE (c.id = ANY (?::bigint[]) OR c.parent_id = ANY (?::bigint[]))
+              AND q.merged_into_id IS NULL AND q.disabled_at IS NULL
+              AND (n.default_name IS NULL OR btrim(n.default_name) = '' OR n.name_reason = ANY (?::text[]))""",
+            rs -> { out.put(rs.getString(1), rs.getString(2)); }, in, reasons, in, in, reasons);
         return out;
     }
 
     /**
-     * No action may leave a live StopPlace with a name the exports refuse, unless it was already so (then the
+     * No action may leave a live StopPlace or quay with a name the exports refuse, unless it was already so (then the
      * curator is mid-repair, one language at a time): roll back with the reason instead of failing the next export.
      */
-    private static void failIfNamesBroken(JdbcTemplate jdbc, Long[] stops, Set<Long> brokenBefore) {
-        Map<Long, String> broken = unusableNames(jdbc, stops);
+    private static void failIfNamesBroken(JdbcTemplate jdbc, Long[] stops, Set<String> brokenBefore) {
+        Map<String, String> broken = unusableNames(jdbc, stops);
         broken.keySet().removeAll(brokenBefore);
         if (!broken.isEmpty()) {
+            String first = broken.keySet().iterator().next();
             throw new CuratorActionException(HttpStatus.BAD_REQUEST, "UC008",
-                "Geen bruikbare naam meer voor StopPlace " + broken + ": de export zou weigeren.",
-                "Zet eerst name_<taal> (Brussel: name_fr én name_nl) op de betrokken StopPlace. Bij groeperen: op een"
-                    + " bronhalte, en geef de nieuwe halte als naam \"fr / nl\" of één naam voor beide talen; die neemt"
-                    + " hij dan over.", broken.keySet().iterator().next(), null);
+                "Geen bruikbare naam meer voor " + broken + ": de export zou weigeren.",
+                "Zet eerst name_<taal> (Brussel: name_fr én name_nl) op de betrokken StopPlace of quay. Bij groeperen: op"
+                    + " een bronhalte, en geef de nieuwe halte als naam \"fr / nl\" of één naam voor beide talen; die neemt"
+                    + " hij dan over.", Long.valueOf(first.substring(first.indexOf(' ') + 1)), null);
         }
     }
 
@@ -263,7 +274,7 @@ public class StopEditorRepository {
         }
         runner.runAs(currentUser, jdbc -> {
             Long[] stops = stopsOf(jdbc, id);
-            Set<Long> brokenBefore = unusableNames(jdbc, stops).keySet();
+            Set<String> brokenBefore = unusableNames(jdbc, stops).keySet();
             jdbc.query(sql, rs -> { }, args);
             failIfNamesBroken(jdbc, stops, brokenBefore);
             return null;
