@@ -1,16 +1,23 @@
 package be.gtfsbe.chb.repository;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -47,5 +54,26 @@ class StopMapCacheTest {
         when(repository.findMapRows("")).thenReturn(List.<Object[]>of(new Object[] {2L}));
         assertSame(cache.get("ja"), cache.get("xx"));
         assertNotEquals(first.etag(), cache.get("ja").etag());
+    }
+
+    // Na een herstart bewaarde de kaart de kale namen, omdat ze vóór de namencache klaar was.
+    @Test
+    void waitsForTheFirstNameLoad() throws Exception {
+        CountDownLatch database = new CountDownLatch(1);
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        doAnswer(i -> {
+            database.await();
+            return null;
+        }).when(jdbc).query(anyString(), any(RowCallbackHandler.class), any(Object[].class));
+        StopMapCache starting = new StopMapCache(repository, new StopNameCache(jdbc), JsonMapper.builder().build());
+
+        CompletableFuture<StopMapCache.Snapshot> map = CompletableFuture.supplyAsync(() -> starting.get("nl"));
+        verify(jdbc, timeout(2000)).query(anyString(), any(RowCallbackHandler.class), any(Object[].class));
+        Thread.sleep(200);
+        verify(repository, never()).findMapRows("nl");
+
+        database.countDown();
+        map.get(5, java.util.concurrent.TimeUnit.SECONDS);
+        verify(repository).findMapRows("nl");
     }
 }

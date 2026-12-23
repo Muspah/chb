@@ -61,6 +61,7 @@ public class StopMapCache {
     }
 
     public Snapshot get(String lang) {
+        names.awaitFirstLoad();
         String key = LANGS.contains(lang) ? lang : "";
         Entry entry = entries.get(key);
         if (entry != null && entry.edits() == edits.get()) {

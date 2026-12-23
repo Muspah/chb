@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -86,6 +87,8 @@ public class StopNameCache {
     private final AtomicBoolean pending = new AtomicBoolean();
     private volatile Map<Long, Names> stops = Map.of();
     private volatile Map<Long, Names> quays = Map.of();
+    // Open zodra de eerste lezing klaar is, gelukt of niet.
+    private final CountDownLatch firstLoad = new CountDownLatch(1);
     // Telt elke wijziging van de namen; StopMapCache bouwt de kaart opnieuw op als hij verspringt.
     private final AtomicLong version = new AtomicLong();
     // Signaal bij de laatste geslaagde verversing; alleen op de executor-thread gebruikt.
@@ -125,6 +128,20 @@ public class StopNameCache {
             quays = withName(quays, id, lang, value);
         }
         version.incrementAndGet();
+    }
+
+    /**
+     * Wacht na het opstarten op de eerste lezing (~20 s): wie de namen langer vasthoudt dan één antwoord (de kaart)
+     * zou anders de kale namen bewaren. Mislukt de lezing of duurt ze te lang, dan gelden die toch.
+     */
+    public void awaitFirstLoad() {
+        try {
+            if (!firstLoad.await(45, TimeUnit.SECONDS)) {
+                log.warn("Namencache na 45 s nog niet geladen, de kaart toont voorlopig kale namen");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     public long version() {
@@ -171,6 +188,8 @@ public class StopNameCache {
                 (System.nanoTime() - start) / 1_000_000);
         } catch (RuntimeException e) {
             log.warn("Namencache niet ververst, de vorige (of de kale naam) blijft gelden: {}", e.getMessage());
+        } finally {
+            firstLoad.countDown();
         }
     }
 
