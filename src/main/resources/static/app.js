@@ -1719,6 +1719,85 @@ async function openExportHiddenDialog() {
   await load();
 }
 
+// Aliassen (ndov#251, V266/V267): namen die een andere vervoerder voor dezelfde halte gebruikt. alias_<taal> en
+// not_alias_<taal> (één afgewezen naam per regel) staan op de StopPlace en gaan via de gewone attribuutroute.
+const stopAliasView = { filter: "open" };
+async function openStopAliasDialog() {
+  const filters = ["open", "set", "dismissed", "all"];
+  const inFilter = (r, f) => f === "all" || (f === "set" ? Boolean(r.alias) : f === "dismissed" ? r.dismissed : !r.alias && !r.dismissed);
+  showDialog(`
+    <h2>${escapeHtml(t("toolbar.stopAliases"))}</h2>
+    <p class="hint-text">${escapeHtml(t("stopAliases.dialogHint"))}</p>
+    <div id="names-filters">
+      <select id="sa-filter">${filters.map((f) => `<option value="${f}"${f === stopAliasView.filter ? " selected" : ""}>${escapeHtml(t("stopAliases.filter." + f))}</option>`).join("")}</select>
+      <span id="sa-count" class="hint-text">${escapeHtml(t("common.loading"))}</span>
+    </div>
+    <ul id="names-list"></ul>
+    <div class="dialog-actions">
+      <button type="button" class="secondary" id="sa-close">${escapeHtml(t("common.close"))}</button>
+    </div>
+  `);
+  document.getElementById("sa-close").addEventListener("click", closeDialog);
+  let rows = [];
+
+  function render() {
+    const list = document.getElementById("names-list");
+    if (!list) return;
+    const now = rows.filter((r) => inFilter(r, stopAliasView.filter));
+    document.getElementById("sa-count").textContent = t("stopAliases.count", { n: now.length });
+    list.innerHTML = now.map((r) => `
+      <li data-index="${rows.indexOf(r)}">
+        <a href="#" class="sa-open">${escapeHtml(r.published)}</a> <span class="badge">${escapeHtml(r.lang)}</span>
+        <span class="hint-text">${escapeHtml(r.operators.map((o) => t("stopAliases.operator." + o)).join(", "))}: ${escapeHtml(r.sourceName)}</span>
+        ${r.alias
+          ? `<span class="badge loc-reason loc-ok">${escapeHtml(t("stopAliases.badge", { alias: r.alias }))}</span> <button type="button" class="secondary sa-remove">${escapeHtml(t("stopAliases.remove"))}</button>`
+          : r.dismissed
+            ? `<span class="badge">${escapeHtml(t("stopAliases.dismissed"))}</span> <button type="button" class="secondary sa-restore">${escapeHtml(t("stopAliases.restore"))}</button>`
+            : `<input type="text" class="sa-alias" maxlength="200" value="${escapeHtml(r.candidate)}" aria-label="${escapeHtml(t("stopAliases.label"))}"> <button type="button" class="sa-set">${escapeHtml(t("stopAliases.set"))}</button> <button type="button" class="secondary sa-dismiss">${escapeHtml(t("stopAliases.dismiss"))}</button>`}
+      </li>`).join("");
+  }
+
+  async function load() {
+    rows = await apiFetch("/api/review/stop-aliases");
+    render();
+  }
+
+  // value null = attribuut weghalen
+  const save = (r, key, value) => guarded(async () => {
+    await apiFetch("/api/stops/" + r.stopId + "/attributes/" + key + "_" + r.lang,
+      value === null ? { method: "DELETE" } : { method: "PUT", body: JSON.stringify({ value }) });
+    await load();
+  });
+  const dismissedNames = (r) => rows.filter((o) => o !== r && o.dismissed && o.stopId === r.stopId && o.lang === r.lang).map((o) => o.candidate);
+
+  document.getElementById("sa-filter").addEventListener("change", (event) => {
+    stopAliasView.filter = event.target.value;
+    render();
+  });
+  document.getElementById("names-list").addEventListener("click", (event) => {
+    const li = event.target.closest("li[data-index]");
+    if (!li) return;
+    const r = rows[Number(li.dataset.index)];
+    const has = (c) => event.target.classList.contains(c);
+    if (has("sa-open")) {
+      event.preventDefault();
+      selectStop(r.stopId);
+    } else if (has("sa-set")) {
+      const input = li.querySelector(".sa-alias");
+      const alias = input.value.trim();
+      if (!alias) { input.focus(); return; }
+      save(r, "alias", alias);
+    } else if (has("sa-remove")) {
+      save(r, "alias", null);
+    } else if (has("sa-dismiss")) {
+      save(r, "not_alias", [...dismissedNames(r), r.candidate].join("\n"));
+    } else if (has("sa-restore")) {
+      save(r, "not_alias", dismissedNames(r).join("\n") || null);
+    }
+  });
+  await load();
+}
+
 // StopPlace: de plaats(en) van zijn quays; meer dan één deelgemeente expliciet als waarschuwing met de lijst.
 function renderStopPlaceLocality(detail, info) {
   const places = info.quays;
@@ -2733,6 +2812,7 @@ function wireReport() {
   document.getElementById("btn-identifiers").addEventListener("click", openIdentifiersDialog);
   document.getElementById("btn-nl-chb").addEventListener("click", () => guarded(openNlChbDialog));
   document.getElementById("btn-export-hidden").addEventListener("click", () => guarded(openExportHiddenDialog));
+  document.getElementById("btn-stop-aliases").addEventListener("click", () => guarded(openStopAliasDialog));
   document.getElementById("btn-epiap").addEventListener("click", () => guarded(openEpiapDialog));
   // Dicht bij een klik op een rapport of ernaast, en met Escape.
   const menu = document.getElementById("reports-menu");

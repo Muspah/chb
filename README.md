@@ -67,6 +67,13 @@ zolang geen rit hem bedient: een bediende quay blijft altijd in de export, en he
 inactief". De werklijst "Verbergen uit export" onder Rapporten toont de gemarkeerde quays en de kandidaten op naam,
 met het aantal ritten (ndov V233).
 
+### Aliassen
+
+Noemen twee vervoerders dezelfde halte anders (De Lijn "Marmotlaan", MIVB "Marmot"), dan komt de andere naam als
+`alias_<taal>` op de StopPlace, één per taal; NeTEx exporteert hem als `AlternativeName` (ndov#251, V266). De werklijst
+"Aliassen" onder Rapporten toont de kandidaten: zet als alias, of "Geen alias" (`not_alias_<taal>`, één naam per regel,
+ndov V267).
+
 ### Attributen
 
 Losse sleutels en waarden onder het formulier, voor vrije sleutels. Type, code en ouder horen in het

@@ -18,6 +18,7 @@ import be.gtfsbe.chb.dto.MultimodeQuay;
 import be.gtfsbe.chb.dto.StreetViewWorklistItem;
 import be.gtfsbe.chb.dto.NameIssue;
 import be.gtfsbe.chb.dto.ExportHiddenItem;
+import be.gtfsbe.chb.dto.StopAliasItem;
 import be.gtfsbe.chb.dto.NlChbLink;
 import be.gtfsbe.chb.dto.QuayLine;
 import be.gtfsbe.chb.dto.ReviewStats;
@@ -261,6 +262,11 @@ public class PublicStopController {
     @GetMapping("/api/review/identifier-conflicts")
     public List<IdentifierConflict> identifierConflicts() {
         return repository.findIdentifierConflicts();
+    }
+
+    @GetMapping("/api/review/stop-aliases")
+    public List<StopAliasItem> stopAliases() {
+        return repository.findStopAliasWorklist();
     }
 
     @GetMapping("/api/review/export-hidden")

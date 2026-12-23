@@ -16,6 +16,7 @@ import be.gtfsbe.chb.dto.MultimodeQuay;
 import be.gtfsbe.chb.dto.StreetViewWorklistItem;
 import be.gtfsbe.chb.dto.NameIssue;
 import be.gtfsbe.chb.dto.ExportHiddenItem;
+import be.gtfsbe.chb.dto.StopAliasItem;
 import be.gtfsbe.chb.dto.NlChbLink;
 import be.gtfsbe.chb.dto.QuayLine;
 import be.gtfsbe.chb.dto.ReviewMismatch;
@@ -1055,6 +1056,19 @@ public class StopViewerRepository {
             rs.getString("destination_from"), rs.getString("via"), rs.getString("via_names_text"),
             rs.getBoolean("terminates_here"), rs.getLong("trips"), rs.getObject("first_date", java.time.LocalDate.class),
             rs.getObject("last_date", java.time.LocalDate.class)), quayId);
+    }
+
+    /** chb.stop_alias_worklist (ndov V266, ndov#251), ~1 s; not_alias_<lang> (V267) heeft één afgewezen naam per regel. */
+    public List<StopAliasItem> findStopAliasWorklist() {
+        return jdbcTemplate.query("""
+            SELECT w.*, EXISTS (SELECT 1 FROM regexp_split_to_table(a.value, '\\n') x
+                                WHERE geocoding.norm(x) = geocoding.norm(w.candidate)) AS dismissed
+            FROM chb.stop_alias_worklist() w
+            LEFT JOIN chb.stop_attribute a ON a.stop_id = w.stop_id AND a.key = 'not_alias_' || w.lang
+            ORDER BY w.name, w.stop_id, w.lang, w.candidate
+            """, (rs, rowNum) -> new StopAliasItem(rs.getLong("stop_id"), rs.getString("name"), rs.getString("lang"),
+                rs.getString("published"), rs.getString("candidate"), List.of((String[]) rs.getArray("operators").getArray()),
+                rs.getString("source_name"), rs.getString("alias"), rs.getBoolean("dismissed")));
     }
 
     /** chb.export_hidden_worklist (ndov V233, chb#38): gemarkeerde quays en kandidaten op naam, met ritten; ~0,16 s. */
