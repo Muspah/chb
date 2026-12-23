@@ -74,6 +74,9 @@ Noemen twee vervoerders dezelfde halte anders (De Lijn "Marmotlaan", MIVB "Marmo
 "Aliassen" onder Rapporten toont de kandidaten: zet als alias, of "Geen alias" (`not_alias_<taal>`, één naam per regel,
 ndov V267).
 
+In het paneel van een StopPlace staat onder "Namen" het blok "Aliassen": per taal toevoegen, wijzigen of verwijderen,
+zonder plaatsnaam. Een quay heeft geen eigen alias; daar staat een knop naar de StopPlace.
+
 ### Attributen
 
 Losse sleutels en waarden onder het formulier, voor vrije sleutels. Type, code en ouder horen in het

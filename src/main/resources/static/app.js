@@ -1134,6 +1134,7 @@ function renderPanel(detail, history) {
       <dt>${escapeHtml(t("panel.synthetic"))}</dt><dd>${detail.isSynthetic ? escapeHtml(t("common.yes")) : escapeHtml(t("common.no"))}</dd>
     </dl>
     ${renderNamesSection(detail)}
+    ${renderAliasesSection(detail)}
     ${renderStreetViewSection(detail)}
     ${renderIdentifiersSection(detail)}
     ${reviewSection}
@@ -1865,6 +1866,7 @@ function renderQuayLocality(detail, info) {
 // Curator: per taal een veld voor attribuut name_<taal> (chb.set_attribute); leeg = de naam uit de bron.
 const NAME_LANGS = ["nl", "fr", "de", "en"];
 const SAVE_ICON = '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/>';
+const TRASH_ICON = '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/>';
 
 function renderNamesSection(detail) {
   const names = detail.names || {};
@@ -1891,6 +1893,37 @@ function renderNamesSection(detail) {
         ${state.me.curator && detail.nameReason ? `<dt title="${escapeHtml(t("panel.nameReason"))}">${escapeHtml(t("panel.nameReasonShort"))}</dt><dd>${escapeHtml(detail.nameReason)}</dd>` : ""}
       </dl>
       ${state.me.curator ? `<p class="hint-text">${escapeHtml(t("panel.namesEditHint"))}</p><span class="error-text" id="name-error"></span>` : ""}
+    </section>`;
+}
+
+// Aliassen (ndov V266): de naam die een andere vervoerder gebruikt, attribuut alias_<taal>, één per taal en alleen op
+// de StopPlace (de database weigert hem op een quay, vandaar daar een knop naar de StopPlace). NeTEx: AlternativeName.
+function renderAliasesSection(detail) {
+  const curator = state.me.curator;
+  const heading = `<h3>${escapeHtml(t("panel.aliasesHeading"))} ${helpLink("names")}</h3>`;
+  if (detail.isQuay) {
+    return curator && detail.parentId != null ? `
+    <section>
+      ${heading}
+      <p class="hint-text">${escapeHtml(t("panel.aliasesOnStopPlace"))}</p>
+      <button type="button" class="secondary" id="alias-parent-btn">${escapeHtml(t("panel.aliasesGoToStopPlace"))}</button>
+    </section>` : "";
+  }
+  const aliases = Object.fromEntries(Object.entries(detail.attributes || {})
+    .filter(([k]) => /^alias_[a-z]{2,3}$/.test(k)).map(([k, v]) => [k.slice(6), v]));
+  const langs = curator ? [...new Set([...NAME_LANGS, ...Object.keys(aliases)])] : Object.keys(aliases);
+  if (!langs.length) return "";
+  const row = (lang) => `<dt>${escapeHtml(lang)}</dt><dd>${curator ? `
+        <form class="inline-form name-form alias-form" data-lang="${escapeHtml(lang)}">
+          <input name="value" required pattern=".*\\S.*" value="${escapeHtml(aliases[lang] || "")}" aria-label="${escapeHtml(t("panel.aliasesHeading") + " " + lang)}">
+          ${saveIconButton()}
+          ${aliases[lang] != null ? `<button type="button" class="icon-button secondary alias-delete" title="${escapeHtml(t("panel.aliasDelete"))}" aria-label="${escapeHtml(t("panel.aliasDelete"))}">${svgIcon(TRASH_ICON, 16, 2)}</button>` : ""}
+        </form>` : escapeHtml(aliases[lang])}</dd>`;
+  return `
+    <section>
+      ${heading}
+      <dl>${langs.map(row).join("")}</dl>
+      ${curator ? `<p class="hint-text">${escapeHtml(t("panel.aliasesHint"))}</p><span class="error-text" id="alias-error"></span>` : ""}
     </section>`;
 }
 
@@ -2177,7 +2210,7 @@ function wirePanelActions(detail) {
   document.querySelectorAll(".loc-reset").forEach((button) => button.addEventListener("click", localityWrite(
     () => button.dataset.key, () => ({ method: "DELETE" }))));
 
-  document.querySelectorAll(".name-form:not(.loc-bare-form):not(#locality-form)").forEach((form) => {
+  document.querySelectorAll(".name-form:not(.loc-bare-form):not(.alias-form):not(#locality-form)").forEach((form) => {
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const errorEl = document.getElementById("name-error");
@@ -2198,6 +2231,25 @@ function wirePanelActions(detail) {
         showActionError(errorEl, e);
       }
     });
+  });
+
+  document.getElementById("alias-parent-btn")?.addEventListener("click", () => guarded(() => selectStop(detail.parentId)));
+  document.querySelectorAll(".alias-form").forEach((form) => {
+    const write = async (init) => {
+      const errorEl = document.getElementById("alias-error");
+      errorEl.textContent = "";
+      try {
+        await apiFetch("/api/stops/" + detail.id + "/attributes/alias_" + form.dataset.lang, init);
+        await selectStop(detail.id);
+      } catch (e) {
+        showActionError(errorEl, e);
+      }
+    };
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      write({ method: "PUT", body: JSON.stringify({ value: form.elements.value.value.trim() }) });
+    });
+    form.querySelector(".alias-delete")?.addEventListener("click", () => write({ method: "DELETE" }));
   });
 
   const editForm = document.getElementById("edit-form");
