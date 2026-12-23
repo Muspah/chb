@@ -125,8 +125,11 @@ public class StopViewerRepository {
     // waren 70% van de payload; bij een buffer van 8 m zie je het verschil niet.
     // Bufferen in EPSG:3035 (ETRS89-LAEA, meter, heel Europa) i.p.v. op geography: de vlakken waren 1,9 van de
     // 2,2 s query, zo 0,8 s; vorm gelijk op <1 m (gemeten 2026-11-11). Lambert 72 dekt de haltes over de grens niet.
+    // Een wrapper heeft zelf geen perroncode (ndov V268, ndov#286): de kaart toont die van zijn enige quay.
     private static final String MAP_FEATURES_BASE_SQL = """
-        SELECT s.id, s.name, s.public_code, s.lat, s.lon, s.parent_id, s.is_synthetic, s.is_wrapper, s.disabled_at, s.transport_mode,
+        SELECT s.id, s.name,
+               CASE WHEN s.is_wrapper THEN (SELECT q.public_code FROM chb.quay q WHERE q.stop_id = s.id AND q.merged_into_id IS NULL)
+                    ELSE s.public_code END AS public_code, s.lat, s.lon, s.parent_id, s.is_synthetic, s.is_wrapper, s.disabled_at, s.transport_mode,
                s.stop_type IN ('busStation', 'tramStation') AS station, s.kind = 'general' AS general,
                EXISTS (SELECT 1 FROM chb.stop_attribute a WHERE a.stop_id = s.id AND a.key = ?) AS reviewed,
                -- geen enkele quay met modus onder zich (StopPlaces zijn hooguit één niveau diep): FLAG_MODELESS

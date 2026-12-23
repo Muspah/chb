@@ -2168,7 +2168,7 @@ const HELP_TEXTS = {
   },
   publicCode: {
     title: "Perroncodes",
-    body: "<ul><li><strong>De code staat op de quay</strong>, nooit op een echte StopPlace. Bij een wrapper volgt ze de quay.</li><li><strong>Vul in wat de reiziger ter plaatse ziet</strong> (1, 2, A, B). Sporen krijgen hun spoornummer.</li><li><strong>Nooit een code verzinnen.</strong> Een quay zonder nummer ter plaatse krijgt geen code. Een straatnaam of richting is geen code, en een zelfbedachte A/B/C evenmin.</li><li><strong>Geen dubbele code onder één StopPlace.</strong> Dat geeft reisplanners tegenstrijdige informatie. Is niet duidelijk welk perron het is, laat de code dan leeg tot het is uitgezocht.</li></ul>",
+    body: "<ul><li><strong>De code staat op de quay</strong>, nooit op een StopPlace, ook niet op een wrapper.</li><li><strong>Vul in wat de reiziger ter plaatse ziet</strong> (1, 2, A, B). Sporen krijgen hun spoornummer.</li><li><strong>Nooit een code verzinnen.</strong> Een quay zonder nummer ter plaatse krijgt geen code. Een straatnaam of richting is geen code, en een zelfbedachte A/B/C evenmin.</li><li><strong>Geen dubbele code onder één StopPlace.</strong> Dat geeft reisplanners tegenstrijdige informatie. Is niet duidelijk welk perron het is, laat de code dan leeg tot het is uitgezocht.</li></ul>",
   },
   names: {
     title: "Namen",
