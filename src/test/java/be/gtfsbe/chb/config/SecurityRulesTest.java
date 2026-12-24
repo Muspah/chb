@@ -64,6 +64,7 @@ class SecurityRulesTest {
         "POST,   /api/stops/1/merge,            401, 403, 404",
         "PATCH,  /api/stops/1,                  401, 403, 404",
         "PUT,    /api/stops/1/attributes/x,     401, 403, 404",
+        "PUT,    /api/stops/1/locality-name,    401, 403, 404",
         "DELETE, /api/stops/1,                  401, 403, 404",
         // Bestaat (nog) niet: een vergeten nieuwe schrijfroute moet toch dicht zijn.
         "POST,   /api/stops/1/something-new,    401, 403, 404",

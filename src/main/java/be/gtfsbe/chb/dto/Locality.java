@@ -21,6 +21,10 @@ public record Locality(String code, String source, String label, String error, S
     public record Info(Locality quay, List<Option> options, List<QuayPlace> quays, String readError) {
     }
 
+    /** Plaats en kale naam in één taal, samen opgeslagen: zet locality_code, bare_name_{lang} en name_{lang}. */
+    public record NameRequest(String code, String lang, String name) {
+    }
+
     /** Keuze voor locality_code: een deelgemeente in of binnen 2 km van de quay, gelabeld met geocoding.place_label. */
     public record Option(String code, String label) {
     }

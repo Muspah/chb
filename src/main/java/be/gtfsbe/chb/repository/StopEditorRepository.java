@@ -95,6 +95,27 @@ public class StopEditorRepository {
         callGuarded(currentUser, key, stopId, "SELECT chb.delete_attribute(?, ?)", stopId, key);
     }
 
+    /**
+     * Plaats en kale naam van een quay (Muspah/ndov#227): locality_code, bare_name_{lang} en name_{lang} samen of geen
+     * van drie. Alleen name_{lang} wijzigen zou de nachtelijke sync de afgeleide kale naam laten wissen.
+     */
+    public void setLocalityName(String currentUser, long quayId, String code, String lang, String name) {
+        if (code == null || code.isBlank() || name == null || name.isBlank() || lang == null || !REGION_LANGUAGES.contains(lang)) {
+            throw new InvalidRequestException("Plaats, taal (nl, fr of de) en kale naam zijn verplicht.");
+        }
+        String bare = name.strip();
+        runner.runAs(currentUser, jdbc -> {
+            Long[] stops = stopsOf(jdbc, quayId);
+            Set<String> brokenBefore = unusableNames(jdbc, stops).keySet();
+            for (String[] kv : new String[][] {{"locality_code", code}, {"bare_name_" + lang, bare}, {"name_" + lang, bare}}) {
+                jdbc.query("SELECT chb.set_attribute(?, ?, ?)", rs -> { }, quayId, kv[0], kv[1]);
+            }
+            failIfNamesBroken(jdbc, stops, brokenBefore);
+            return null;
+        });
+        names.putCuratedName(quayId, lang, bare);
+    }
+
     /** Plaatsnamen (ndov V221): de functies weigeren een onbekende code, een andere taal, een lege naam (UC002/UC008). */
     public void setPlaceName(String currentUser, String code, String lang, String name) {
         call(currentUser, "SELECT geocoding.set_place_name(?, ?, ?)", code, lang, name);

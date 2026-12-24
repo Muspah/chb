@@ -33,6 +33,9 @@ en sla op (attribuut `name_<taal>`). Leeg opslaan haalt de curatornaam weg; dan 
 bron, die grijs in het veld staat. De standaard (taalgebied) volgt vanzelf. Een aparte interne naam
 is er niet meer om te bewerken.
 
+Bij een quay staat bovenaan het paneel het plaatsblok: kies de plaats, typ per taal de kale naam ("Vanhaerenstraat") en
+sla die op. Dat zet in één keer de plaats, de kale naam en `name_<taal>`; het blok "Namen" is dan niet meer nodig.
+
 ### Street View
 
 De knop "Street View" bij een quay opent het beeld groot (sleutelloze embed, geen Google-kosten). Om te richten: open

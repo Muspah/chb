@@ -1434,6 +1434,7 @@ function parseStreetViewUrl(url) {
 
 // Plaats (ndov V220, #227): alles uit geocoding.quay_locality_effective, de viewer leidt zelf niets af en vult niets in.
 // Curator: locality_code (keuze uit de deelgemeenten binnen 2 km) en bare_name_<taal>; nooit de afgeleide _-sleutels.
+// Een kale naam opslaan zet in één keer ook de gekozen plaats en name_<taal> (PUT /locality-name).
 const LOCALITY_LANGS = ["nl", "fr", "de"];
 const REASON_CLASS = { place_match: "loc-ok", municipality_match: "", neighbour_match: "loc-warn", name_is_place: "loc-muted", no_match: "loc-bad",
   prefix_match: "loc-ok", no_prefix: "loc-muted" };
@@ -1856,7 +1857,7 @@ function renderQuayLocality(detail, info) {
         <select name="code" required>${loc.code ? "" : `<option value="" selected disabled>${escapeHtml(t("locality.choose"))}</option>`}${options.map((o) => `<option value="${escapeHtml(o.code)}"${o.code === loc.code ? " selected" : ""}>${escapeHtml(o.label)}</option>`).join("")}</select>
         ${saveButton}${loc.source === "curated" ? resetButton("locality_code") : ""}
       </form>` : ""}
-      ${langs.length ? `<dl>${langs.map(nameRow).join("")}</dl>` : ""}
+      ${langs.length ? `<dl>${langs.map(nameRow).join("")}</dl>${curator ? `<p class="hint-text">${escapeHtml(t("locality.saveHint"))}</p>` : ""}` : ""}
       <span class="error-text" id="locality-error"></span>
     </section>`;
 }
@@ -2198,14 +2199,26 @@ function wirePanelActions(detail) {
   };
   document.getElementById("locality-form")?.addEventListener("submit", localityWrite(() => "locality_code",
     (e) => ({ method: "PUT", body: JSON.stringify({ value: e.target.elements.code.value }) })));
-  document.querySelectorAll(".loc-bare-form").forEach((form) => form.addEventListener("submit", localityWrite(
-    () => "bare_name_" + form.dataset.lang,
-    () => {
-      // Leeg = geen eigen kale naam: een gecureerde wissen, anders niets te doen.
-      const value = form.elements.value.value.trim();
-      if (value) return { method: "PUT", body: JSON.stringify({ value }) };
-      return detail.localityInfo.quay.bareNameSources[form.dataset.lang] === "curated" ? { method: "DELETE" } : null;
-    })));
+  // Leeg = geen eigen kale naam: een gecureerde wissen, anders niets te doen.
+  const clearBareName = localityWrite((e) => "bare_name_" + e.target.dataset.lang,
+    (e) => detail.localityInfo.quay.bareNameSources[e.target.dataset.lang] === "curated" ? { method: "DELETE" } : null);
+  document.querySelectorAll(".loc-bare-form").forEach((form) => form.addEventListener("submit", async (event) => {
+    const name = form.elements.value.value.trim();
+    if (!name) return clearBareName(event);
+    event.preventDefault();
+    const placeForm = document.getElementById("locality-form");
+    if (!placeForm.reportValidity()) return;
+    const errorEl = document.getElementById("locality-error");
+    errorEl.textContent = "";
+    try {
+      await apiFetch("/api/stops/" + detail.id + "/locality-name", { method: "PUT",
+        body: JSON.stringify({ code: placeForm.elements.code.value, lang: form.dataset.lang, name }) });
+      await refreshAfterEdit();
+      await selectStop(detail.id);
+    } catch (e) {
+      showActionError(errorEl, e);
+    }
+  }));
   document.getElementById("place-edit-btn")?.addEventListener("click", () => openPlaceDialog(detail.localityInfo.quay.code));
   document.querySelectorAll(".loc-reset").forEach((button) => button.addEventListener("click", localityWrite(
     () => button.dataset.key, () => ({ method: "DELETE" }))));

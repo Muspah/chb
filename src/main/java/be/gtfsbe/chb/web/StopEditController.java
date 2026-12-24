@@ -87,6 +87,14 @@ public class StopEditController {
         return ResponseEntity.noContent().build();
     }
 
+    /** Plaats, kale naam en haltenaam van een quay in één transactie (Muspah/ndov#227). */
+    @PutMapping("/api/stops/{id}/locality-name")
+    public ResponseEntity<Void> putLocalityName(@AuthenticationPrincipal OidcUser user, @PathVariable long id,
+                                                 @RequestBody Locality.NameRequest r) {
+        repository.setLocalityName(CurrentUser.email(user), id, r.code(), r.lang(), r.name());
+        return ResponseEntity.noContent().build();
+    }
+
     @PutMapping("/api/places/{code}/names/{lang}")
     public ResponseEntity<Void> putPlaceName(@AuthenticationPrincipal OidcUser user, @PathVariable String code,
                                               @PathVariable String lang, @RequestBody AttributeUpsertRequest request) {
