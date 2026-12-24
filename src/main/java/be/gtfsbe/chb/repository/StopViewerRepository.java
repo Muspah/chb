@@ -304,6 +304,17 @@ public class StopViewerRepository {
     // raw_stop.stop_id wijst naar een QUAY; een StopPlace vat zijn quays samen.
     private static final String QUAYS_OF_STOP_PLACE = "SELECT id FROM chb.quay WHERE stop_id = ?";
 
+    /**
+     * SQL-expressie: het nummer dat één paal of perron aanwijst (chb#22). Bij De Lijn is dat het haltenummer zelf;
+     * platform_code telt daar niet mee, want delijn_opendata heeft er geen. De spoorfeeds (eurostar, nsiff) geven
+     * elk perron de UIC van het station als stop_code: daar hoort het perron erbij, anders is een heel station "dubbel".
+     */
+    static String stopCodeKey(String rawStop) {
+        return ("CASE WHEN r.source_schema IN ('delijn', 'bmc_delijn', 'delijn_opendata') THEN r.source_stop_code"
+            + " ELSE r.source_stop_code || coalesce(' ' || upper(nullif(r.source_platform_code, '')), '') END")
+            .replace("r.", rawStop + ".");
+    }
+
     // Uitgeschakelde kinderen worden bewust NIET uitgefilterd (anders dan verwijderde) — dit lijstje
     // in het detailpaneel heeft geen eigen toon-toggle; de frontend markeert ze via disabledAt.
     private static final String CHILDREN_SQL = """
@@ -315,12 +326,12 @@ public class StopViewerRepository {
         AND NOT EXISTS (SELECT 1 FROM chb.stop_attribute a WHERE a.stop_id = s.id AND a.key = ?)
         UNION ALL
         SELECT q.id, q.name, q.public_code, q.disabled_at, true, NULL::text, q.transport_mode, q.other_transport_modes,
-               ARRAY(SELECT DISTINCT r.source_stop_code FROM chb.raw_stop r WHERE r.stop_id = q.id AND r.source_stop_code IS NOT NULL),
+               ARRAY(SELECT DISTINCT %s FROM chb.raw_stop r WHERE r.stop_id = q.id AND r.source_stop_code IS NOT NULL),
                ARRAY(SELECT DISTINCT r.source_schema FROM chb.raw_stop r WHERE r.stop_id = q.id ORDER BY 1)
         FROM chb.quay q
         WHERE q.stop_id = ? AND q.merged_into_id IS NULL
         ORDER BY 2
-        """;
+        """.formatted(stopCodeKey("r"));
 
     /**
      * Haalt hoofdrij, first/last-seen, attributen, bronnen en kinderen op als één multi-statement
@@ -337,7 +348,7 @@ public class StopViewerRepository {
             // Bewust niet via view chb.stop_sources: het ORDER BY daarin blokkeert predicate pushdown
             // (sorteert alle ~130K raw_stop-rijen: ~570 ms per call i.p.v. <1 ms).
             // uic: zelfde regel als chb.rail_uic_quay (ndov V185), hier inline zodat het paneel niet van die view afhangt.
-            + ";SELECT rs.source_schema, rs.source_id, rs.name AS source_name, rs.source_stop_code,"
+            + ";SELECT rs.source_schema, rs.source_id, rs.name AS source_name, " + stopCodeKey("rs") + " AS source_stop_code,"
             + " CASE WHEN q.transport_mode IS NULL OR q.transport_mode = 'rail' THEN u.uic END AS uic FROM chb.quay q"
             + " JOIN chb.raw_stop rs ON rs.stop_id = q.id"
             + " LEFT JOIN LATERAL (SELECT c AS uic FROM chb.uic_code_from_raw_stop(rs.source_schema, rs.source_id, rs.source_stop_code) c"
@@ -916,22 +927,22 @@ public class StopViewerRepository {
     }
 
     /**
-     * Dubbele quays binnen één StopPlace (chb#22): zelfde source_stop_code, allebei levend. Ontstaat als een
+     * Dubbele quays binnen één StopPlace (chb#22): zelfde {@link #stopCodeKey}, allebei levend. Ontstaat als een
      * curator een tweeling-quay verplaatst i.p.v. samenvoegt. Hoort leeg te zijn. Alleen De Lijn (en een
      * handvol andere bronnen) levert een haltenummer; naam + afstand is geen bruikbaar criterium (TEC-palen
      * aan weerszijden en NMBS-perrons liggen even dicht bij elkaar). keepId = het oudste id.
      */
     public List<DuplicateQuay> findDuplicateQuays() {
         String sql = """
-            SELECT DISTINCT q2.id AS quay_id, q1.id AS keep_id, q1.stop_id, q1.name, r1.source_stop_code
+            SELECT DISTINCT q2.id AS quay_id, q1.id AS keep_id, q1.stop_id, q1.name, %1$s AS source_stop_code
             FROM chb.quay q1
             JOIN chb.quay q2 ON q2.stop_id = q1.stop_id AND q2.id > q1.id
             JOIN chb.raw_stop r1 ON r1.stop_id = q1.id
-            JOIN chb.raw_stop r2 ON r2.stop_id = q2.id AND r2.source_stop_code = r1.source_stop_code
+            JOIN chb.raw_stop r2 ON r2.stop_id = q2.id AND r2.source_stop_code = r1.source_stop_code AND %2$s = %1$s
             WHERE q1.merged_into_id IS NULL AND q2.merged_into_id IS NULL
               AND q1.disabled_at IS NULL AND q2.disabled_at IS NULL
             ORDER BY q1.name, q2.id
-            """;
+            """.formatted(stopCodeKey("r1"), stopCodeKey("r2"));
         return jdbcTemplate.query(sql, (rs, rowNum) -> new DuplicateQuay(rs.getLong("quay_id"), rs.getLong("keep_id"),
             rs.getLong("stop_id"), rs.getString("name"), rs.getString("source_stop_code")));
     }
