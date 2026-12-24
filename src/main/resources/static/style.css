@@ -1328,9 +1328,12 @@ button, input, select {
 .prefix-row form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-top: 0.3rem; }
 .prefix-row input[name="prefix"] { width: 10rem; }
 .prefix-row input[name="note"] { width: 9rem; }
-/* Werklijsten met invoer per rij (voorvoegsels, deelgemeenten zonder naam): breder venster, langere lijst, geen zijwaarts scrollen. */
-#dialog-box:has(.prefix-row, .missing-place) { max-width: 860px; }
-#dialog-box:has(.prefix-row, .missing-place) #names-list { max-height: 58vh; overflow-x: hidden; }
+/* Rapporten en werklijsten schalen mee met het scherm; gewone dialogen en het plaatsnaam-venster blijven smal. */
+#dialog-box:has(#names-list, #report-list, #dup-list, #paged-list):not(:has(.place-names)) { max-width: 1400px; max-height: 92vh; }
+#dialog-box:not(:has(.place-names)) :is(#names-list, #report-list, #dup-list) { max-height: 60vh; }
+#dialog-box :is(#names-list, #report-list, #dup-list, #paged-list) .report-item { font-size: 0.95rem; }
+#dialog-box :is(#names-list, #report-list, #dup-list, #paged-list) .report-item-sub { font-size: 0.85rem; }
+#dialog-box:has(.prefix-row, .missing-place) #names-list { overflow-x: hidden; }
 .prefix-row, .missing-place { overflow-wrap: anywhere; }
 .prefix-row select { max-width: 100%; }
 #dialog-box #prefix-operator { width: auto; }
