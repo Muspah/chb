@@ -21,7 +21,7 @@ const state = {
   pickCallback: null, // actief tijdens "kies een halte via zoeken/kaart"-modus
   merge: { active: false, sourceId: null, targetId: null },
   group: { active: false, pickedIds: [] },
-  mapLayer: "all", // kaartmenu: all | review (nog niet nagekeken) | split ("Plaats, Halte" nog te doen)
+  mapLayer: "all", // kaartmenu: all | review (nog niet nagekeken) | split ("Plaats, Halte" nog niet door een curator gedaan)
   splitTodo: null, // Set van StopPlace-id's voor mapLayer "split", null = nog niet geladen
   showDisabled: false, // "Toon uitgeschakelde haltes"-toggle
   hideModeless: true, // "Verberg haltes zonder modus"-toggle (FLAG_MODELESS), standaard aan
@@ -724,9 +724,12 @@ function showMapLoading(generation, quiet) {
 // updateData (refreshAfterEdit) vindt features op dat id. StopPlace- en quay-id's zijn disjunct.
 function mapFeature(props) {
   if (props.ring) {
-    return { type: "Feature", id: props.id, geometry: { type: "Polygon", coordinates: [props.ring] }, properties: { id: props.id, f: props.flags } };
+    const area = { id: props.id, f: props.flags };
+    if (inSplitTodo(props)) area.split = 1;
+    return { type: "Feature", id: props.id, geometry: { type: "Polygon", coordinates: [props.ring] }, properties: area };
   }
   const p = { id: props.id, f: props.flags, k: props.disabledAt ? "d" : props.isSynthetic ? "g" : "s" };
+  if (inSplitTodo(props)) p.split = 1;
   if (props.flags & FLAG_STATION && STATION_ICONS[props.transportMode]) p.icon = "station-" + props.transportMode;
   else if (MODE_ICONS[props.transportMode]) p.icon = "mode-" + props.transportMode;
   return { type: "Feature", id: props.id, geometry: { type: "Point", coordinates: [props.lon, props.lat] }, properties: p };
@@ -774,16 +777,10 @@ function applyMapFilter() {
   if (state.hideModeless) conditions.push(["<", ["%", ["get", "f"], FLAG_MODELESS * 2], FLAG_MODELESS]);
   const review = state.mapLayer === "review" && state.me.curator;
   const split = state.mapLayer === "split" && state.me.curator && state.splitTodo;
-  const todoOnly = review || split;
   if (review) conditions.push(["<", ["%", ["get", "f"], FLAG_REVIEWED * 2], FLAG_REVIEWED]);
-  if (split) {
-    // "match" zoekt in een tabel; "in" zou per stip de hele lijst (~7K) doorlopen. Leeg mag niet, vandaar -1.
-    const ids = [-1];
-    for (const p of state.stopsById.values()) if (state.splitTodo.has(p.isQuay ? p.parentId : p.id)) ids.push(p.id);
-    conditions.push(["match", ["get", "id"], ids, true, false]);
-  }
-  state.map.setPaintProperty("stop-dot", "circle-radius", todoOnly ? TODO_DOT_RADIUS : DOT_RADIUS);
-  state.map.setPaintProperty("stop-dot", "circle-stroke-width", todoOnly ? 1.5 : DOT_STROKE);
+  if (split) conditions.push(["has", "split"]); // zie inSplitTodo
+  state.map.setPaintProperty("stop-dot", "circle-radius", review ? TODO_DOT_RADIUS : DOT_RADIUS);
+  state.map.setPaintProperty("stop-dot", "circle-stroke-width", review ? 1.5 : DOT_STROKE);
   if (state.movingId != null) conditions.push(["!=", ["get", "id"], state.movingId]);
   const filter = ["all", ...conditions];
   for (const layer of ["area-fill", "area-line", "stop-dot"]) state.map.setFilter(layer, filter);
@@ -2921,14 +2918,20 @@ function wireMapLayerMenu() {
   }));
 }
 
-// De StopPlaces waarvan "Plaats, Halte" nog moet (zelfde telling als het rapport). De server bewaart de lijst een uur; de
+// Een quay van een vlak volgt haar StopPlace.
+function inSplitTodo(props) {
+  return !!state.splitTodo && state.splitTodo.has(props.isQuay ? props.parentId : props.id);
+}
+
+// De StopPlaces die niet volledig door een curator in plaats en kale naam zijn gesplitst, ook de automatisch gesplitste. De server bewaart de lijst een uur; de
 // eerste keer rekent hij ~20 s, tot dan staat alles op de kaart. Lukt het niet, dan terug naar alle haltes, met de fout.
 async function loadSplitTodo() {
   if (state.mapLayer !== "split" || !state.me.curator) return;
   const doneLoading = state.splitTodo ? () => {} : showMapLoading(loadStopsGeneration, false);
   try {
-    state.splitTodo = new Set((await apiFetch("/api/review/locality-names")).todo);
-    applyMapFilter();
+    const [overview] = await Promise.all([apiFetch("/api/review/locality-names"), state.mapReady]);
+    state.splitTodo = new Set(overview.todo);
+    renderStops();
   } catch (e) {
     if (!state.splitTodo && state.mapLayer === "split") setMapLayer("all");
     showError(e);
@@ -2944,7 +2947,15 @@ function refreshSplitTodo(id) {
     const { stopId, todo } = await apiFetch("/api/review/locality-names/stop/" + id);
     if (state.splitTodo.has(stopId) === todo) return;
     if (todo) state.splitTodo.add(stopId); else state.splitTodo.delete(stopId);
-    applyMapFilter();
+    // Enkel de stippen en het vlak van deze halte bijwerken, zoals refreshAfterEdit.
+    const diff = { stops: { remove: [], add: [] }, areas: { remove: [], add: [] } };
+    for (const p of state.stopsById.values()) {
+      if ((p.isQuay ? p.parentId : p.id) !== stopId) continue;
+      const d = diff[p.ring ? "areas" : "stops"];
+      d.remove.push(p.id);
+      d.add.push(mapFeature(p));
+    }
+    for (const source of ["stops", "areas"]) if (diff[source].add.length) state.map.getSource(source).updateData(diff[source]);
   });
 }
 

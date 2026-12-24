@@ -189,10 +189,24 @@ public class LocalityRepository {
     }
 
     private static final java.time.Duration OVERVIEW_TTL = java.time.Duration.ofHours(1);
+    /**
+     * Levende quays van de StopPlaces uit %s zonder plaats of kale naam van een curator, in de taal van hun naam
+     * (geen default_lang = Brussel 'fr / nl': beide). Een automatische splitsing telt niet als gecureerd.
+     */
+    private static final String UNCURATED_QUAYS_SQL = """
+        SELECT q.stop_id FROM chb.quay q JOIN chb.quay_names n ON n.quay_id = q.id
+        WHERE n.quay_id = ANY (ARRAY(SELECT id FROM chb.quay WHERE stop_id = ANY (ARRAY(%s))))
+          AND q.merged_into_id IS NULL AND q.disabled_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM chb.stop_attribute d WHERE d.stop_id = q.id AND d.key = 'deleted_at')
+          AND EXISTS (SELECT 1 FROM unnest(CASE WHEN n.default_lang IS NULL THEN ARRAY['bare_name_fr', 'bare_name_nl']
+                                                ELSE ARRAY['bare_name_' || n.default_lang] END || 'locality_code'::text) k
+                      WHERE NOT EXISTS (SELECT 1 FROM chb.quay_attribute a WHERE a.quay_id = q.id AND a.key = k))
+        """;
+
     private final AtomicReference<Locality.NameOverview> nameOverview = new AtomicReference<>();
 
     /**
-     * Per gemeente, plus alle StopPlaces die nog moeten (ook zonder gemeente). De functie (ndov V269) rekent ~20 s over
+     * Per gemeente, plus alle StopPlaces die nog gecureerd moeten worden (ook zonder gemeente). De functie (ndov V269) rekent ~20 s over
      * heel België: één keer per uur, gelijktijdige vragen wachten erop.
      */
     public synchronized Locality.NameOverview findNameOverview() {
@@ -203,10 +217,13 @@ public class LocalityRepository {
         List<Locality.NameStatus> municipalities = new ArrayList<>();
         List<Long> todo = new ArrayList<>();
         jdbc.query("""
+            WITH w AS MATERIALIZED (SELECT stop_id, municipality_code, done FROM geocoding.stop_locality_name_worklist(NULL) WHERE served),
+            open_quays AS MATERIALIZED (%s)
             SELECT municipality_code, geocoding.place_label(municipality_code) AS municipality, count(*) AS stops,
-                   count(*) FILTER (WHERE done) AS done, coalesce(array_agg(stop_id) FILTER (WHERE NOT done), '{}') AS todo
-            FROM geocoding.stop_locality_name_worklist(NULL) WHERE served GROUP BY municipality_code ORDER BY municipality
-            """, rs -> {
+                   count(*) FILTER (WHERE done) AS done,
+                   coalesce(array_agg(stop_id) FILTER (WHERE NOT done OR stop_id IN (SELECT stop_id FROM open_quays)), '{}') AS todo
+            FROM w GROUP BY municipality_code ORDER BY municipality
+            """.formatted(UNCURATED_QUAYS_SQL.formatted("SELECT stop_id FROM w")), rs -> {
                 if (rs.getString("municipality_code") != null) {
                     municipalities.add(new Locality.NameStatus(rs.getString("municipality_code"), rs.getString("municipality"),
                         rs.getLong("stops"), rs.getLong("done")));
@@ -234,8 +251,9 @@ public class LocalityRepository {
             return new Locality.NameTodo(stopId, findNameOverview().todo().contains(stopId));
         }
         boolean todo = Boolean.TRUE.equals(jdbc.queryForObject(
-            "SELECT EXISTS (SELECT 1 FROM geocoding.stop_locality_name_worklist(?) WHERE stop_id = ? AND served AND NOT done)",
-            Boolean.class, municipality, stopId));
+            "SELECT EXISTS (SELECT 1 FROM geocoding.stop_locality_name_worklist(?) WHERE stop_id = ? AND served AND (NOT done OR EXISTS ("
+                + UNCURATED_QUAYS_SQL.formatted("SELECT ?::bigint") + ")))",
+            Boolean.class, municipality, stopId, stopId));
         nameOverview.updateAndGet(o -> {
             if (o == null || o.todo().contains(stopId) == todo) return o;
             List<Long> ids = new ArrayList<>(o.todo());

@@ -74,11 +74,14 @@ public record Locality(String code, String source, String label, String error, S
     public record NameStatus(String code, String label, long stops, long done) {
     }
 
-    /** {@code at}: wanneer gerekend; het overzicht kost ~20 s en wordt bewaard. {@code todo}: de StopPlaces die nog moeten (kaartlaag). */
+    /**
+     * {@code at}: wanneer gerekend; het overzicht kost ~20 s en wordt bewaard. {@code todo}: de StopPlaces
+     * voor de kaartlaag: niet klaar, of niet volledig door een curator gesplitst (dus ook de automatisch gesplitste).
+     */
     public record NameOverview(OffsetDateTime at, List<NameStatus> municipalities, List<Long> todo) {
     }
 
-    /** Of deze StopPlace nu nog moet, vers gerekend. */
+    /** Of deze StopPlace nu nog op die kaartlaag hoort, vers gerekend. */
     public record NameTodo(long stopId, boolean todo) {
     }
 
