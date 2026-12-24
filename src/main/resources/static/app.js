@@ -1552,7 +1552,7 @@ function renderLinesSection(detail) {
   if (!detail.isQuay) return "";
   const rows = detail.lines;
   if (rows?.readError) return `<section class="quay-lines"><p class="error-text">${escapeHtml(t("lines.readError", { error: rows.readError }))}</p></section>`;
-  if (!rows?.length) return `<section class="quay-lines"><h4>${escapeHtml(t("lines.heading"))}</h4><p class="hint-text">${escapeHtml(t("lines.none"))}</p></section>`;
+  if (!rows?.length) return `<section class="quay-lines"><h3>${escapeHtml(t("lines.heading"))}</h3><p class="hint-text">${escapeHtml(t("lines.none"))}</p></section>`;
   const dated = rows.filter((r) => r.firstDate);
   const first = dated.map((r) => r.firstDate).sort()[0];
   const last = dated.map((r) => r.lastDate).sort().at(-1);
@@ -1562,9 +1562,8 @@ function renderLinesSection(detail) {
   const trips = rows.reduce((n, r) => n + r.trips, 0);
   const badge = short || endsSoon
     ? `<span class="badge loc-reason loc-warn" title="${escapeHtml(t("lines.temporaryHint"))}">${escapeHtml(t(short ? "lines.short" : "lines.endsSoon"))}</span>` : "";
-  return `<section class="quay-lines">
-    <h4>${escapeHtml(t("lines.heading"))}</h4>
-    <p>${escapeHtml(t("lines.summary", { trips, period: linesPeriod(first, last) }))} ${badge}</p>
+  return collapsibleSection("lines", t("lines.heading"), `<div class="quay-lines">
+    <p>${escapeHtml(t("lines.summary", { trips, period: linesPeriod(first, last) }))}</p>
     <table><thead><tr><th>${escapeHtml(t("lines.line"))}</th><th>${escapeHtml(t("lines.destination"))}</th><th>${escapeHtml(t("lines.trips"))}</th><th>${escapeHtml(t("lines.served"))}</th></tr></thead><tbody>${rows.map((r) => `
       <tr>
         <td title="${escapeHtml([r.sourceSchema, r.transportMode].filter(Boolean).join(" · "))}"><strong>${escapeHtml(r.publicCode ?? "")}</strong> ${escapeHtml(r.lineName ?? "")}${linesLangs(r.lineNames, r.lineNameFrom === "stop_names")}</td>
@@ -1573,7 +1572,7 @@ function renderLinesSection(detail) {
         <td>${escapeHtml(linesPeriod(r.firstDate, r.lastDate))}</td>
       </tr>`).join("")}
     </tbody></table>
-  </section>`;
+  </div>`, badge);
 }
 
 // Verbergen uit de export (ndov V231 attribuut export_hidden, chb#38): alleen ongebruikte quays verdwijnen uit de
@@ -2036,9 +2035,10 @@ function formatTimestamp(iso) {
 
 // Standaard dichtgeklapte sectie; open/dicht blijft bewaard over herrenderen heen (bv. na een attribuut wissen).
 const openSections = new Set();
-function collapsibleSection(key, heading, body) {
+// badge (HTML) staat naast de kop en blijft dus ook dichtgeklapt zichtbaar.
+function collapsibleSection(key, heading, body, badge = "") {
   return `<section><details data-section="${key}"${openSections.has(key) ? " open" : ""}>
-    <summary><h3>${escapeHtml(heading)}</h3></summary>${body}</details></section>`;
+    <summary><h3>${escapeHtml(heading)}</h3>${badge && ` ${badge}`}</summary>${body}</details></section>`;
 }
 
 function renderHistorySection(history) {
