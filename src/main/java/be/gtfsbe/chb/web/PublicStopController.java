@@ -320,6 +320,16 @@ public class PublicStopController {
         return localities.findPrefixDecisions();
     }
 
+    @GetMapping("/api/review/locality-names")
+    public Locality.NameOverview localityNames() {
+        return localities.findNameOverview();
+    }
+
+    @GetMapping("/api/review/locality-names/{municipality}")
+    public List<Locality.NameStop> localityNameStops(@PathVariable String municipality) {
+        return localities.findNameStops(municipality);
+    }
+
     @GetMapping("/api/review/feeds")
     public List<String> feeds() {
         return repository.findFeeds();

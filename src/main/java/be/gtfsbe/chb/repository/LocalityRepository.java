@@ -186,6 +186,31 @@ public class LocalityRepository {
                 rs.getObject("curated_at", OffsetDateTime.class)));
     }
 
+    private static final java.time.Duration OVERVIEW_TTL = java.time.Duration.ofHours(1);
+    private Locality.NameOverview nameOverview;
+
+    /** Per gemeente (ndov V269). De view rekent ~20 s over heel België: één keer per uur, gelijktijdige vragen wachten erop. */
+    public synchronized Locality.NameOverview findNameOverview() {
+        if (nameOverview == null || nameOverview.at().isBefore(OffsetDateTime.now().minus(OVERVIEW_TTL))) {
+            nameOverview = new Locality.NameOverview(OffsetDateTime.now(), jdbc.query(
+                "SELECT municipality_code, municipality, stops, done FROM geocoding.municipality_locality_name_status WHERE stops > 0 ORDER BY municipality",
+                (rs, n) -> new Locality.NameStatus(rs.getString("municipality_code"), rs.getString("municipality"),
+                    rs.getLong("stops"), rs.getLong("done"))));
+        }
+        return nameOverview;
+    }
+
+    /** Eén gemeente, altijd vers (~0,6 s); alleen bediende haltes, zoals het overzicht telt. */
+    public List<Locality.NameStop> findNameStops(String municipality) {
+        return jdbc.query("""
+            SELECT stop_id, name, new_name, done, reasons, quay_ids, operators
+            FROM geocoding.stop_locality_name_worklist(?) WHERE served ORDER BY done, reasons, name, stop_id
+            """, (rs, n) -> new Locality.NameStop(rs.getLong("stop_id"), rs.getString("name"), rs.getString("new_name"),
+                rs.getBoolean("done"), Arrays.asList((String[]) rs.getArray("reasons").getArray()),
+                Arrays.asList((Long[]) rs.getArray("quay_ids").getArray()), Arrays.asList((String[]) rs.getArray("operators").getArray())),
+            municipality);
+    }
+
     private Locality.Issue issue(ResultSet rs, int n) throws SQLException {
         return new Locality.Issue(rs.getLong("id"), rs.getString("path"), rs.getString("locality"), rs.getString("reason"), rs.getLong("total"));
     }

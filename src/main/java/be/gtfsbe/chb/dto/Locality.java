@@ -66,6 +66,22 @@ public record Locality(String code, String source, String label, String error, S
     public record PrefixDecisionRequest(String prefix, String placeCode, String decision, String note) {
     }
 
+    /** geocoding.municipality_locality_name_status (ndov V269): bediende StopPlaces per gemeente; {@code done} van {@code stops}. */
+    public record NameStatus(String code, String label, long stops, long done) {
+    }
+
+    /** {@code at}: wanneer gerekend; het overzicht kost ~20 s en wordt bewaard. */
+    public record NameOverview(OffsetDateTime at, List<NameStatus> municipalities) {
+    }
+
+    /**
+     * Rij van geocoding.stop_locality_name_worklist (ndov V269): {@code newName} zoals GTFS hem schrijft ("Leuven, Station"),
+     * of null met de {@code reasons} en de quays die een blik vragen.
+     */
+    public record NameStop(long stopId, String name, String newName, boolean done, List<String> reasons, List<Long> quayIds,
+                           List<String> operators) {
+    }
+
     /** Rij van een plaats-werklijst: een quay of (kind split) een StopPlace; {@code total} op elke rij hetzelfde. */
     public record Issue(long id, String path, String locality, String reason, long total) {
     }

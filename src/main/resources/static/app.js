@@ -2855,6 +2855,7 @@ function wireReport() {
   document.getElementById("btn-source-spread").addEventListener("click", openSourceSpreadDialog);
   document.getElementById("btn-locality-issues").addEventListener("click", () => guarded(openLocalityIssuesDialog));
   document.getElementById("btn-locality-prefixes").addEventListener("click", () => guarded(openLocalityPrefixDialog));
+  document.getElementById("btn-locality-names").addEventListener("click", () => guarded(openLocalityNamesDialog));
   document.getElementById("btn-missing-place-names").addEventListener("click", () => guarded(openMissingPlaceNamesDialog));
   document.getElementById("btn-mode-mismatches").addEventListener("click", openModeMismatchesDialog);
   document.getElementById("btn-brussels-names").addEventListener("click", openBrusselsNamesDialog);
@@ -3405,6 +3406,136 @@ async function openPlaceDialog(code, onBack = null) {
     });
     form.querySelector(".place-name-reset")?.addEventListener("click", () => write(form.dataset.lang, { method: "DELETE" }));
   });
+}
+
+// "Plaats, Halte" in GTFS (ndov V269, #227): per gemeente hoeveel haltes klaar zijn, en per halte de nieuwe naam of wat
+// er nog moet. Het overzicht komt uit de cache van de server (tot een uur oud), een gemeente is altijd vers en
+// werkt haar eigen rij in het overzicht bij. De gekozen gemeente blijft staan als men na een halte terugkomt.
+const localityNamesView = { search: "", todoOnly: true, municipality: null };
+let localityNamesOverview = null;
+async function openLocalityNamesDialog() {
+  showDialog(`
+    <h2>${escapeHtml(t("toolbar.localityNames"))}</h2>
+    <p class="hint-text">${escapeHtml(t("localityNames.hint"))}</p>
+    <div id="names-filters">
+      <button type="button" class="secondary" id="ln-back" hidden>${escapeHtml(t("localityNames.back"))}</button>
+      <label><input type="checkbox" id="ln-todo"${localityNamesView.todoOnly ? " checked" : ""}> ${escapeHtml(t("localityNames.todoOnly"))}</label>
+      <span id="ln-count" class="hint-text"></span>
+    </div>
+    <input type="search" id="ln-search" placeholder="${escapeHtml(t("report.filterPlaceholder"))}">
+    <div id="ln-links"></div>
+    <ul id="names-list"></ul>
+    <div class="dialog-actions">
+      <button type="button" class="secondary" id="ln-close">${escapeHtml(t("common.close"))}</button>
+    </div>
+  `);
+  const list = document.getElementById("names-list");
+  const count = document.getElementById("ln-count");
+  const search = document.getElementById("ln-search");
+  const links = document.getElementById("ln-links");
+  let stops = [];
+  let stopSearch = "";
+  let generation = 0;   // een antwoord dat na een andere keuze binnenkomt, telt niet meer
+  const matches = (f, ...texts) => !f || texts.filter(Boolean).join(" ").toLowerCase().includes(f.toLowerCase());
+
+  function item(html, onClick) {
+    const li = document.createElement("li");
+    li.className = "report-item";
+    li.innerHTML = html;
+    li.addEventListener("click", onClick);
+    list.appendChild(li);
+  }
+
+  function render() {
+    const m = localityNamesView.municipality;
+    document.getElementById("ln-back").hidden = !m;
+    search.value = m ? stopSearch : localityNamesView.search;
+    list.innerHTML = "";
+    links.innerHTML = "";
+    if (m) {
+      const shown = stops.filter((s) => !(localityNamesView.todoOnly && s.done) && matches(stopSearch, s.name, s.newName));
+      count.textContent = `${m.label}: ${t("localityNames.progress", { done: m.done, stops: m.stops })}`;
+      const link = (reason, label, open) => {
+        if (!stops.some((s) => s.reasons.includes(reason))) return;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "secondary";
+        button.textContent = label;
+        button.addEventListener("click", () => guarded(open));
+        links.appendChild(button);
+      };
+      link("prefix_unknown", t("toolbar.localityPrefixes"), () => {
+        Object.assign(prefixView, { search: m.label, operator: "", decisions: false });
+        return openLocalityPrefixDialog();
+      });
+      link("no_official_name", t("toolbar.missingPlaceNames"), () => {
+        missingNamesFilter = m.label.split(" / ")[0];
+        return openMissingPlaceNamesDialog();
+      });
+      for (const s of shown) {
+        item(`<strong>${escapeHtml(s.name)}</strong>${s.newName ? ` → ${escapeHtml(s.newName)}` : ""}
+          <span class="hint-text">· ${escapeHtml(s.operators.join(", "))}</span>
+          <div class="report-item-sub">${s.reasons.map((r) => escapeHtml(t("localityNames.reason." + r))).join(" · ")}
+            ${s.quayIds.length ? `(${s.quayIds.join(", ")})` : ""}</div>`, () => { closeDialog(); guarded(() => selectStop(s.stopId)); });
+      }
+      if (!shown.length) list.innerHTML = `<li class="report-item">${escapeHtml(t(stopSearch ? "localityNames.none" : "localityNames.allDone"))}</li>`;
+      return;
+    }
+    const all = localityNamesOverview.municipalities;
+    const shown = all.filter((r) => !(localityNamesView.todoOnly && r.done === r.stops) && matches(localityNamesView.search, r.label, r.code));
+    count.textContent = t("localityNames.total", { complete: all.filter((r) => r.done === r.stops).length, n: all.length,
+      at: formatTimestamp(localityNamesOverview.at) });
+    for (const r of shown) {
+      item(`<strong>${escapeHtml(r.label)}</strong> <span class="hint-text">${escapeHtml(r.code)}</span>
+        <span class="badge loc-reason ${r.done === r.stops ? "loc-ok" : "loc-muted"}">${escapeHtml(t("localityNames.progress", { done: r.done, stops: r.stops }))}</span>`,
+        () => guarded(() => openMunicipality(r)));
+    }
+    if (!shown.length) list.innerHTML = `<li class="report-item">${escapeHtml(t("localityNames.none"))}</li>`;
+  }
+
+  function loading(text) {
+    list.innerHTML = "";
+    links.innerHTML = "";
+    count.textContent = text;
+  }
+
+  async function openMunicipality(m) {
+    const mine = ++generation;
+    loading(t("common.loading"));
+    const fresh = await apiFetch("/api/review/locality-names/" + encodeURIComponent(m.code));
+    if (mine !== generation || !list.isConnected) return;
+    stops = fresh;
+    stopSearch = "";
+    m.stops = stops.length;
+    m.done = stops.filter((s) => s.done).length;
+    localityNamesView.municipality = m;
+    render();
+  }
+
+  async function openOverview() {
+    const mine = ++generation;
+    localityNamesView.municipality = null;
+    document.getElementById("ln-back").hidden = true;
+    if (!localityNamesOverview || Date.now() - localityNamesOverview.loaded > 3600e3) {
+      loading(t("localityNames.loadingOverview"));
+      const fresh = await apiFetch("/api/review/locality-names");
+      localityNamesOverview = { ...fresh, loaded: Date.now() };
+      if (mine !== generation || !list.isConnected) return;
+    }
+    render();
+  }
+
+  document.getElementById("ln-close").addEventListener("click", closeDialog);
+  document.getElementById("ln-back").addEventListener("click", () => guarded(openOverview));
+  document.getElementById("ln-todo").addEventListener("change", (event) => {
+    localityNamesView.todoOnly = event.target.checked;
+    if (localityNamesView.municipality || localityNamesOverview) render();
+  });
+  search.addEventListener("input", () => {
+    if (localityNamesView.municipality) stopSearch = search.value.trim(); else localityNamesView.search = search.value.trim();
+    if (localityNamesView.municipality || localityNamesOverview) render();
+  });
+  await (localityNamesView.municipality ? openMunicipality(localityNamesView.municipality) : openOverview());
 }
 
 // geocoding.topographic_place_missing_name: deelgemeenten zonder officiële naam (176 op 2026-12-04); invullen per taal.
