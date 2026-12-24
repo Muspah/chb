@@ -325,6 +325,11 @@ public class PublicStopController {
         return localities.findNameOverview();
     }
 
+    @GetMapping("/api/review/locality-names/stop/{id}")
+    public Locality.NameTodo localityNameTodo(@PathVariable long id) {
+        return localities.findNameTodo(id);
+    }
+
     @GetMapping("/api/review/locality-names/{municipality}")
     public List<Locality.NameStop> localityNameStops(@PathVariable String municipality) {
         return localities.findNameStops(municipality);

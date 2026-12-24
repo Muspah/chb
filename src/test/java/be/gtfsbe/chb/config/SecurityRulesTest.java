@@ -57,6 +57,7 @@ class SecurityRulesTest {
         "GET,    /api/review/locality-prefixes, 401, 403, 404",
         "GET,    /api/review/locality-names,    401, 403, 404",
         "GET,    /api/review/locality-names/24062, 401, 403, 404",
+        "GET,    /api/review/locality-names/stop/1, 401, 403, 404",
         "POST,   /api/locality-prefixes,        401, 403, 404",
         "DELETE, /api/locality-prefixes/1,      401, 403, 404",
         "GET,    /api/review/stats,             401, 403, 404",

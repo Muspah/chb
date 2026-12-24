@@ -8,11 +8,13 @@ import org.springframework.stereotype.Repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Plaats en plaatsnamen (ndov V220/V221, #227), alleen lezen; alles uit de view en geocoding.place_label, de viewer
@@ -187,17 +189,60 @@ public class LocalityRepository {
     }
 
     private static final java.time.Duration OVERVIEW_TTL = java.time.Duration.ofHours(1);
-    private Locality.NameOverview nameOverview;
+    private final AtomicReference<Locality.NameOverview> nameOverview = new AtomicReference<>();
 
-    /** Per gemeente (ndov V269). De view rekent ~20 s over heel België: één keer per uur, gelijktijdige vragen wachten erop. */
+    /**
+     * Per gemeente, plus alle StopPlaces die nog moeten (ook zonder gemeente). De functie (ndov V269) rekent ~20 s over
+     * heel België: één keer per uur, gelijktijdige vragen wachten erop.
+     */
     public synchronized Locality.NameOverview findNameOverview() {
-        if (nameOverview == null || nameOverview.at().isBefore(OffsetDateTime.now().minus(OVERVIEW_TTL))) {
-            nameOverview = new Locality.NameOverview(OffsetDateTime.now(), jdbc.query(
-                "SELECT municipality_code, municipality, stops, done FROM geocoding.municipality_locality_name_status WHERE stops > 0 ORDER BY municipality",
-                (rs, n) -> new Locality.NameStatus(rs.getString("municipality_code"), rs.getString("municipality"),
-                    rs.getLong("stops"), rs.getLong("done"))));
+        Locality.NameOverview cached = nameOverview.get();
+        if (cached != null && cached.at().isAfter(OffsetDateTime.now().minus(OVERVIEW_TTL))) {
+            return cached;
         }
-        return nameOverview;
+        List<Locality.NameStatus> municipalities = new ArrayList<>();
+        List<Long> todo = new ArrayList<>();
+        jdbc.query("""
+            SELECT municipality_code, geocoding.place_label(municipality_code) AS municipality, count(*) AS stops,
+                   count(*) FILTER (WHERE done) AS done, coalesce(array_agg(stop_id) FILTER (WHERE NOT done), '{}') AS todo
+            FROM geocoding.stop_locality_name_worklist(NULL) WHERE served GROUP BY municipality_code ORDER BY municipality
+            """, rs -> {
+                if (rs.getString("municipality_code") != null) {
+                    municipalities.add(new Locality.NameStatus(rs.getString("municipality_code"), rs.getString("municipality"),
+                        rs.getLong("stops"), rs.getLong("done")));
+                }
+                todo.addAll(Arrays.asList((Long[]) rs.getArray("todo").getArray()));
+            });
+        Locality.NameOverview fresh = new Locality.NameOverview(OffsetDateTime.now(), municipalities, todo);
+        nameOverview.set(fresh);
+        return fresh;
+    }
+
+    // Zelfde keuze als de functie: een StopPlace hoort bij de gemeente van de meeste van haar levende quays.
+    private static final String STOP_MUNICIPALITY_SQL = """
+        SELECT mode() WITHIN GROUP (ORDER BY p.parent_code)
+        FROM geocoding.quay_locality_effective e JOIN geocoding.topographic_place p ON p.code = e.locality_code
+        WHERE e.quay_id = ANY (ARRAY(SELECT q.id FROM chb.quay q WHERE q.stop_id = ? AND q.merged_into_id IS NULL AND q.disabled_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM chb.stop_attribute d WHERE d.stop_id = q.id AND d.key = 'deleted_at')))
+        """;
+
+    /** Eén StopPlace (of die van een quay) opnieuw rekenen (~0,6 s, haar gemeente) en in het bewaarde overzicht bijwerken. */
+    public Locality.NameTodo findNameTodo(long id) {
+        long stopId = jdbc.queryForObject("SELECT coalesce((SELECT stop_id FROM chb.quay WHERE id = ?), ?)", Long.class, id, id);
+        String municipality = jdbc.queryForObject(STOP_MUNICIPALITY_SQL, String.class, stopId);
+        if (municipality == null) { // geen plaats: niet per gemeente te rekenen, dus wat het overzicht zegt
+            return new Locality.NameTodo(stopId, findNameOverview().todo().contains(stopId));
+        }
+        boolean todo = Boolean.TRUE.equals(jdbc.queryForObject(
+            "SELECT EXISTS (SELECT 1 FROM geocoding.stop_locality_name_worklist(?) WHERE stop_id = ? AND served AND NOT done)",
+            Boolean.class, municipality, stopId));
+        nameOverview.updateAndGet(o -> {
+            if (o == null || o.todo().contains(stopId) == todo) return o;
+            List<Long> ids = new ArrayList<>(o.todo());
+            if (todo) ids.add(stopId); else ids.remove((Long) stopId);
+            return new Locality.NameOverview(o.at(), o.municipalities(), ids);
+        });
+        return new Locality.NameTodo(stopId, todo);
     }
 
     /** Eén gemeente, altijd vers (~0,6 s); alleen bediende haltes, zoals het overzicht telt. */

@@ -839,6 +839,12 @@ button, input, select {
   background: var(--surface-100);
 }
 
+.toolbar-menu-items .tbtn.active,
+.toolbar-menu summary.tbtn.active {
+  background: var(--brand-700);
+  color: white;
+}
+
 /* Menu's "Weergave" en taal in de bovenbalk: klapt naar onder open, met menu- i.p.v. pil-opmaak. */
 #auth-area .toolbar-menu[open] summary {
   background: rgba(255, 255, 255, 0.22);

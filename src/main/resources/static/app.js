@@ -21,7 +21,8 @@ const state = {
   pickCallback: null, // actief tijdens "kies een halte via zoeken/kaart"-modus
   merge: { active: false, sourceId: null, targetId: null },
   group: { active: false, pickedIds: [] },
-  showOnlyUnreviewed: false, // "Kaart: enkel nog te bekijken"-toggle
+  mapLayer: "all", // kaartmenu: all | review (nog niet nagekeken) | split ("Plaats, Halte" nog te doen)
+  splitTodo: null, // Set van StopPlace-id's voor mapLayer "split", null = nog niet geladen
   showDisabled: false, // "Toon uitgeschakelde haltes"-toggle
   hideModeless: true, // "Verberg haltes zonder modus"-toggle (FLAG_MODELESS), standaard aan
   reviewCounts: { modeMismatches: 0, duplicateQuays: 0, uicConflicts: 0, identifierConflicts: 0, streetView: 0, locationSuspects: 0, sourceSpread: 0 }, // tellers op de rapportenknop
@@ -230,7 +231,7 @@ function applyLangSwitchUi() {
 // dus zonder extra netwerkverkeer.
 function refreshDynamicUiForLangChange() {
   applyLangSwitchUi();
-  applyUnreviewedToggleUi();
+  applyMapLayerUi();
   applyViewToggleUi();
   renderReviewCounts();
   if (state.group.active) updateGroupStatus();
@@ -298,7 +299,7 @@ function persistView(map) {
     lon: Math.round(center.lng * 100000) / 100000,
   };
   // Via het URL-object i.p.v. een kale hash-string, zodat een bestaande querystring (bv.
-  // ?unreviewed=1) behouden blijft in plaats van overschreven te worden.
+  // ?layer=review) behouden blijft in plaats van overschreven te worden.
   const url = new URL(location.href);
   url.hash = `${view.zoom}/${view.lat}/${view.lon}`;
   history.replaceState(null, "", url);
@@ -307,32 +308,29 @@ function persistView(map) {
   } catch (e) { /* bv. privénavigatie zonder opslag toegestaan — dan geen vangnet, verder onschadelijk */ }
 }
 
-// --- "Enkel nog te bekijken"-kaarttoggle, ook persistent (zelfde aanpak als de kaartpositie) ---
+// --- Kaartlaag (menu "Kaart"), ook persistent (zelfde aanpak als de kaartpositie) ---
 
-const UNREVIEWED_TOGGLE_STORAGE_KEY = "chb-map-unreviewed-only";
+const MAP_LAYERS = ["all", "review", "split"];
+const MAP_LAYER_STORAGE_KEY = "chb-map-layer";
 
-function initialUnreviewedToggle() {
-  const url = new URL(location.href);
-  if (url.searchParams.has("unreviewed")) {
-    return url.searchParams.get("unreviewed") === "1";
-  }
+function initialMapLayer() {
+  const params = new URL(location.href).searchParams;
+  let layer = params.get("layer");
+  if (!layer && params.get("unreviewed") === "1") layer = "review"; // oude gedeelde links
   try {
-    return localStorage.getItem(UNREVIEWED_TOGGLE_STORAGE_KEY) === "1";
-  } catch (e) {
-    return false;
-  }
+    layer = layer || localStorage.getItem(MAP_LAYER_STORAGE_KEY);
+  } catch (e) { /* geen vangnet, verder onschadelijk */ }
+  return MAP_LAYERS.includes(layer) ? layer : "all";
 }
 
-function persistUnreviewedToggle(value) {
+function persistMapLayer(layer) {
   const url = new URL(location.href);
-  if (value) {
-    url.searchParams.set("unreviewed", "1");
-  } else {
-    url.searchParams.delete("unreviewed");
-  }
+  url.searchParams.delete("unreviewed");
+  if (layer === "all") url.searchParams.delete("layer");
+  else url.searchParams.set("layer", layer);
   history.replaceState(null, "", url);
   try {
-    localStorage.setItem(UNREVIEWED_TOGGLE_STORAGE_KEY, value ? "1" : "0");
+    localStorage.setItem(MAP_LAYER_STORAGE_KEY, layer);
   } catch (e) { /* geen vangnet, verder onschadelijk */ }
 }
 
@@ -767,15 +765,23 @@ function whenStopsDrawn() {
   });
 }
 
-// "Enkel nog te bekijken", "toon uitgeschakelde" en "verberg zonder modus" als filter op de lagen. Voor een quay van een vlak zet de server de vlaggen
+// Kaartlaag (menu "Kaart"), "toon uitgeschakelde" en "verberg zonder modus" als filter op de lagen. Voor een quay van een vlak zet de server de vlaggen
 // van dat vlak mee, dus een nagekeken groep verdwijnt met haar quays.
 function applyMapFilter() {
   if (!state.map.getLayer("stop-dot")) return; // stijl nog niet geladen: loadStops past de filter toe
   const conditions = [];
   if (!state.showDisabled) conditions.push(["==", ["%", ["get", "f"], FLAG_DISABLED * 2], 0]);
   if (state.hideModeless) conditions.push(["<", ["%", ["get", "f"], FLAG_MODELESS * 2], FLAG_MODELESS]);
-  const todoOnly = state.showOnlyUnreviewed && state.me.curator;
-  if (todoOnly) conditions.push(["<", ["%", ["get", "f"], FLAG_REVIEWED * 2], FLAG_REVIEWED]);
+  const review = state.mapLayer === "review" && state.me.curator;
+  const split = state.mapLayer === "split" && state.me.curator && state.splitTodo;
+  const todoOnly = review || split;
+  if (review) conditions.push(["<", ["%", ["get", "f"], FLAG_REVIEWED * 2], FLAG_REVIEWED]);
+  if (split) {
+    // "match" zoekt in een tabel; "in" zou per stip de hele lijst (~7K) doorlopen. Leeg mag niet, vandaar -1.
+    const ids = [-1];
+    for (const p of state.stopsById.values()) if (state.splitTodo.has(p.isQuay ? p.parentId : p.id)) ids.push(p.id);
+    conditions.push(["match", ["get", "id"], ids, true, false]);
+  }
   state.map.setPaintProperty("stop-dot", "circle-radius", todoOnly ? TODO_DOT_RADIUS : DOT_RADIUS);
   state.map.setPaintProperty("stop-dot", "circle-stroke-width", todoOnly ? 1.5 : DOT_STROKE);
   if (state.movingId != null) conditions.push(["!=", ["get", "id"], state.movingId]);
@@ -940,6 +946,7 @@ function closePanel() {
 
 async function selectStop(id) {
   state.selectedStopId = id;
+  refreshSplitTodo(id); // op de achtergrond; elke bewerking opent de halte opnieuw, dus ook daarna
   const wasVisible = panTo(id);
   // History parallel met detail starten (twee tunnel-round-trips die niet van elkaar afhangen).
   const historyPromise = state.me.authenticated
@@ -2091,7 +2098,7 @@ function wirePanelActions(detail) {
     reviewBtn.addEventListener("click", () => guarded(async () => {
       await apiFetch("/api/stops/" + detail.id + "/review", { method: "POST" });
       await selectStop(detail.id);
-      await refreshAfterEdit(); // laat de halte meteen verdwijnen als de "enkel nog te bekijken"-kaart actief is
+      await refreshAfterEdit(); // laat de halte meteen verdwijnen als de kaartlaag "nog na te kijken" actief is
     }));
   }
   const unreviewBtn = document.getElementById("unreview-btn");
@@ -2880,29 +2887,63 @@ function wireReport() {
   document.getElementById("btn-export-hidden").addEventListener("click", () => guarded(openExportHiddenDialog));
   document.getElementById("btn-stop-aliases").addEventListener("click", () => guarded(openStopAliasDialog));
   document.getElementById("btn-epiap").addEventListener("click", () => guarded(openEpiapDialog));
-  // Dicht bij een klik op een rapport of ernaast, en met Escape.
-  const menu = document.getElementById("reports-menu");
+  // Rapporten- en kaartmenu: dicht bij een klik op een keuze of ernaast, en met Escape.
+  const menus = document.querySelectorAll("#toolbar .toolbar-menu");
   document.addEventListener("click", (event) => {
-    if (!menu.contains(event.target) || event.target.closest(".toolbar-menu-items")) menu.open = false;
+    for (const menu of menus) if (!menu.contains(event.target) || event.target.closest(".toolbar-menu-items")) menu.open = false;
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") menu.open = false;
+    if (event.key === "Escape") for (const menu of menus) menu.open = false;
   });
 }
 
-function applyUnreviewedToggleUi() {
-  const btn = document.getElementById("btn-unreviewed-map");
-  btn.classList.toggle("active", state.showOnlyUnreviewed);
-  document.getElementById("unreviewed-toggle-label").textContent =
-    t(state.showOnlyUnreviewed ? "toolbar.showAll" : "toolbar.unreviewedOnly");
+function applyMapLayerUi() {
+  document.getElementById("map-layer-label").textContent = t("mapLayer.current", { layer: t("mapLayer." + state.mapLayer) });
+  document.querySelector("#map-menu summary").classList.toggle("active", state.mapLayer !== "all");
+  document.querySelectorAll("[data-map-layer]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.mapLayer === state.mapLayer);
+    btn.setAttribute("aria-pressed", btn.dataset.mapLayer === state.mapLayer);
+  });
 }
 
-function wireUnreviewedMapToggle() {
-  document.getElementById("btn-unreviewed-map").addEventListener("click", async () => {
-    state.showOnlyUnreviewed = !state.showOnlyUnreviewed;
-    applyUnreviewedToggleUi();
-    persistUnreviewedToggle(state.showOnlyUnreviewed);
+function setMapLayer(layer) {
+  state.mapLayer = layer;
+  applyMapLayerUi();
+  persistMapLayer(layer);
+  applyMapFilter();
+}
+
+function wireMapLayerMenu() {
+  document.querySelectorAll("[data-map-layer]").forEach((btn) => btn.addEventListener("click", () => {
     closePanel();
+    setMapLayer(btn.dataset.mapLayer);
+    loadSplitTodo();
+  }));
+}
+
+// De StopPlaces waarvan "Plaats, Halte" nog moet (zelfde telling als het rapport). De server bewaart de lijst een uur; de
+// eerste keer rekent hij ~20 s, tot dan staat alles op de kaart. Lukt het niet, dan terug naar alle haltes, met de fout.
+async function loadSplitTodo() {
+  if (state.mapLayer !== "split" || !state.me.curator) return;
+  const doneLoading = state.splitTodo ? () => {} : showMapLoading(loadStopsGeneration, false);
+  try {
+    state.splitTodo = new Set((await apiFetch("/api/review/locality-names")).todo);
+    applyMapFilter();
+  } catch (e) {
+    if (!state.splitTodo && state.mapLayer === "split") setMapLayer("all");
+    showError(e);
+  } finally {
+    doneLoading();
+  }
+}
+
+// Eén halte opnieuw rekenen (~0,6 s): klaar = van de kaartlaag af.
+function refreshSplitTodo(id) {
+  if (state.mapLayer !== "split" || !state.me.curator || !state.splitTodo) return;
+  guarded(async () => {
+    const { stopId, todo } = await apiFetch("/api/review/locality-names/stop/" + id);
+    if (state.splitTodo.has(stopId) === todo) return;
+    if (todo) state.splitTodo.add(stopId); else state.splitTodo.delete(stopId);
     applyMapFilter();
   });
 }
@@ -4526,14 +4567,14 @@ async function init() {
   wireGroupMode();
   wireMergeMode();
   wireReport();
-  wireUnreviewedMapToggle();
+  wireMapLayerMenu();
   wireViewMenu();
-  state.showOnlyUnreviewed = initialUnreviewedToggle();
+  state.mapLayer = initialMapLayer();
   // Kaart laden ook als een van beide faalt: die heeft ze niet nodig (zonder /api/me = anoniem).
   await Promise.all([loadMe().then(loadIdentifierSchemes).catch(showError), loadStopPlaceTypes().catch(showError)]);
-  applyUnreviewedToggleUi();
+  applyMapLayerUi();
   applyViewToggleUi();
-  await loadStops();
+  await Promise.all([loadStops(), loadSplitTodo()]);
 }
 
 document.addEventListener("DOMContentLoaded", init);

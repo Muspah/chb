@@ -210,10 +210,17 @@ De Lijn, NMBS/SNCB, TEC and other operators on one searchable map.</p>
         </button>
         </div>
       </details>
-      <button id="btn-unreviewed-map" class="tbtn toggle">
-        <svg class="tbtn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
-        <span id="unreviewed-toggle-label" class="tbtn-label">Map: unreviewed only</span>
-      </button>
+      <details id="map-menu" class="toolbar-menu">
+        <summary class="tbtn">
+          <svg class="tbtn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+          <span id="map-layer-label" class="tbtn-label">Map: all stops</span>
+        </summary>
+        <div class="toolbar-menu-items">
+          <button type="button" class="tbtn" data-map-layer="all"><span class="tbtn-label" data-i18n="mapLayer.all">All stops</span></button>
+          <button type="button" class="tbtn" data-map-layer="review"><span class="tbtn-label" data-i18n="mapLayer.review">Still to review</span></button>
+          <button type="button" class="tbtn" data-map-layer="split"><span class="tbtn-label" data-i18n="mapLayer.split">“Locality, Stop” still to split</span></button>
+        </div>
+      </details>
     </div>
   </div>
 </div>
