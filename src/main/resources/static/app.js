@@ -3348,7 +3348,8 @@ function showPlaceOutline(place) {
 async function openPlaceDialog(code, onBack = null) {
   const place = await apiFetch("/api/review/places/" + encodeURIComponent(code));
   const byLang = Object.fromEntries(place.names.map((n) => [n.lang, n]));
-  const langs = [...new Set([...place.languages, ...place.names.map((n) => n.lang)])];
+  // De officiële talen eerst, dan de rest: Kraainem is officieel alleen nl, maar TEC schrijft "CRAINHEM ..." (ndov #227).
+  const langs = [...new Set([...place.languages, "nl", "fr", "de"])];
   const statbel = [...new Set([place.statbelNameNl, place.statbelNameFr])].join(" / ");
   const row = (l) => {
     const n = byLang[l];
@@ -3360,7 +3361,8 @@ async function openPlaceDialog(code, onBack = null) {
         <input name="value" value="${escapeHtml(n?.name ?? "")}">${saveIconButton()}
         ${n?.source === "curated" ? resetIconButton(n.replacedName ? t("place.resetToOriginal") : t("place.delete"), "place-name-reset") : ""}
       </form>
-      ${meta ? `<div class="hint-text">${escapeHtml(meta)}</div>` : `<div class="error-text">${escapeHtml(t("place.missing"))}</div>`}
+      ${meta ? `<div class="hint-text">${escapeHtml(meta)}</div>`
+        : place.languages.includes(l) ? `<div class="error-text">${escapeHtml(t("place.missing"))}</div>` : ""}
       ${place.languages.includes(l) ? "" : `<div class="hint-text">${escapeHtml(t("place.extraLang"))}</div>`}</dd>`;
   };
   showDialog(`
