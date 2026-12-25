@@ -7,7 +7,7 @@ import java.util.List;
 /**
  * Rij van chb.nl_chb_link (ndov V225, chb#35): waar een koppeling met het Nederlandse CHB geldt.
  * {@code state}: active | lapsed | ambiguous | missing. {@code uses}: psa en/of accessibility.
- * {@code export} (ndov V237/V241): nl_quay | nl_station | be_spr_fallback | left_out | cross_ref | be_spr.
+ * {@code export} (ndov V237/V241/V273): nl_quay | nl_station | be_spr_fallback | be_spr_alerted | left_out | cross_ref | be_spr.
  * {@code nlStationId}/{@code uic}/{@code uicCount} (V241): het NL CHB-treinstation waarin ons perron komt, en de UIC('s).
  * {@code stationSource} (V243): curated (nl_chb_stop_place op de StopPlace) | uic; {@code stationLink}/{@code stationLinkStatus}:
  * de gecureerde waarde en wat het NL CHB ervan zegt.

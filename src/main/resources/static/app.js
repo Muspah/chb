@@ -1480,7 +1480,7 @@ const NL_STATE_COLOR = { active: "#1f8a53", station: "#2b7bb9", lapsed: "#c82828
 const NL_STATE_CLASS = { active: "loc-ok", station: "loc-ok", lapsed: "loc-bad", ambiguous: "loc-bad", missing: "loc-warn" };
 
 // Wat de export met de quay doet (ndov V237).
-const NL_EXPORT_CLASS = { nl_quay: "loc-ok", nl_station: "loc-ok", cross_ref: "loc-ok", be_spr_fallback: "loc-warn", left_out: "", be_spr: "loc-warn" };
+const NL_EXPORT_CLASS = { nl_quay: "loc-ok", nl_station: "loc-ok", cross_ref: "loc-ok", be_spr_fallback: "loc-warn", be_spr_alerted: "loc-ok", left_out: "", be_spr: "loc-warn" };
 const NL_FAR_M = 50;
 function nlExportBadge(row) {
   return `<span class="badge loc-reason ${NL_EXPORT_CLASS[row.export] ?? ""}" title="${escapeHtml(t("nlChb.exportHint." + row.export))}">${escapeHtml(t("nlChb.export." + row.export))}</span>`;
@@ -3839,7 +3839,7 @@ async function openLocalityPrefixDialog() {
 const nlChbView = { state: "", served: "", mode: "", export: "" };
 async function openNlChbDialog() {
   const states = ["missing", "lapsed", "ambiguous", "station", "active"];
-  const exports = ["be_spr_fallback", "nl_quay", "nl_station", "cross_ref", "be_spr", "left_out"];
+  const exports = ["be_spr_fallback", "nl_quay", "nl_station", "cross_ref", "be_spr", "be_spr_alerted", "left_out"];
   showDialog(`
     <h2>${escapeHtml(t("toolbar.nlChb"))}</h2>
     <p class="hint-text">${escapeHtml(t("nlChb.hint"))}</p>
