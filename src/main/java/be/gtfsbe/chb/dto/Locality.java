@@ -7,11 +7,12 @@ import java.util.Map;
 /**
  * Plaats van een quay uit geocoding.quay_locality_effective (ndov V220, #227): gecureerd boven afgeleid, met bron.
  * {@code reason}: per taal 'nl=place_match fr=neighbour_match', of voor de hele quay 'no_name' / 'no_place'.
- * {@code error}: een gecureerde code die geen deelgemeente is ({@code label} is dan null).
+ * {@code error}: een gecureerde code die geen deelgemeente of gehucht is ({@code label} is dan null).
+ * {@code publishedCode} (ndov V276): gecureerd, anders de plaats die de vervoerder in de naam noemt, anders de ligging.
  * {@code bareNames}/{@code bareNameSources}: {taal: kale naam} / {taal: curated|derived}, alleen gezette talen.
  */
 public record Locality(String code, String source, String label, String error, String reason,
-                       Map<String, String> bareNames, Map<String, String> bareNameSources) {
+                       Map<String, String> bareNames, Map<String, String> bareNameSources, String publishedCode) {
 
     /**
      * Antwoord van /api/stops/{id}/locality. Quay: {@code quay} (null = geen rij in de view) en, voor een curator,
@@ -25,7 +26,7 @@ public record Locality(String code, String source, String label, String error, S
     public record NameRequest(String code, String lang, String name) {
     }
 
-    /** Keuze voor locality_code: een deelgemeente in of binnen 2 km van de quay, gelabeld met geocoding.place_label. */
+    /** Keuze voor locality_code: een deelgemeente in of binnen 2 km van de quay of een gehucht binnen 4 km, gelabeld met geocoding.place_label. */
     public record Option(String code, String label) {
     }
 
@@ -35,7 +36,8 @@ public record Locality(String code, String source, String label, String error, S
 
     /**
      * Een deelgemeente (of gemeente) met haar namen, voor het cureren van plaatsnamen (ndov V221).
-     * {@code languages}: de talen waarin ze een naam hoort te hebben. {@code geojson}: de polygoon (vereenvoudigd).
+     * {@code languages}: de talen waarin ze een naam hoort te hebben. {@code geojson}: de polygoon (vereenvoudigd), voor een gehucht een
+     * cirkel om het punt.
      * {@code sampleQuays}: enkele quays met deze plaats, als voorbeeld.
      */
     public record Place(String code, String kind, String label, List<String> languages, String statbelNameNl,

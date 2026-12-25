@@ -26,10 +26,14 @@ public class LocalityRepository {
 
     // && ST_Expand: bbox-voorfilter op de gist-index; de geography-cast alleen kan die niet gebruiken (1,8 s i.p.v. ~35 ms).
     private static final String OPTIONS_SQL = """
+        WITH q AS (SELECT geom FROM chb.quay WHERE id = ?)
         SELECT t.code, geocoding.place_label(t.code) AS label
-        FROM chb.quay q JOIN geocoding.topographic_place t ON t.kind = 'sub_municipality'
+        FROM q JOIN geocoding.topographic_place t ON t.kind = 'sub_municipality'
           AND t.geom && ST_Expand(q.geom, 0.04) AND ST_DWithin(t.geom::geography, q.geom::geography, 2000)
-        WHERE q.id = ? ORDER BY 2
+        UNION ALL
+        SELECT t.code, geocoding.place_label(t.code)   -- gehucht (ndov V276): een punt, dus ruimer
+        FROM q JOIN geocoding.topographic_place t ON t.kind = 'hamlet' AND ST_DWithin(t.point::geography, q.geom::geography, 4000)
+        ORDER BY 2
         """;
     // = ANY(ARRAY(...)): een join op de view duwt quay_id niet door de GROUP BY heen (400 ms i.p.v. 3 ms).
     private static final String QUAYS_SQL = """
@@ -80,14 +84,15 @@ public class LocalityRepository {
             }
         }
         return new Locality(rs.getString("locality_code"), rs.getString("locality_source"), rs.getString("locality"),
-            rs.getString("locality_error"), rs.getString("reason"), bare, bareSource);
+            rs.getString("locality_error"), rs.getString("reason"), bare, bareSource, rs.getString("published_code"));
     }
 
     public Optional<Locality.Place> findPlace(String code) {
         List<Locality.Place> places = jdbc.query("""
             SELECT t.code, t.kind, geocoding.place_label(t.code) AS label, t.languages, t.statbel_name_nl, t.statbel_name_fr,
                    t.parent_code, geocoding.place_label(t.parent_code) AS parent_label,
-                   ST_AsGeoJSON(ST_SimplifyPreserveTopology(t.geom, 0.0001), 6) AS geojson
+                   -- een gehucht heeft alleen een punt: een cirkeltje, zodat de kaart het als elke plaats tekent
+                   ST_AsGeoJSON(coalesce(ST_SimplifyPreserveTopology(t.geom, 0.0001), ST_Buffer(t.point::geography, 150)::geometry), 6) AS geojson
             FROM geocoding.topographic_place t WHERE t.code = ?
             """, (rs, n) -> new Locality.Place(rs.getString("code"), rs.getString("kind"), rs.getString("label"),
                 Arrays.asList((String[]) rs.getArray("languages").getArray()), rs.getString("statbel_name_nl"),

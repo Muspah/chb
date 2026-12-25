@@ -1437,7 +1437,7 @@ function parseStreetViewUrl(url) {
 }
 
 // Plaats (ndov V220, #227): alles uit geocoding.quay_locality_effective, de viewer leidt zelf niets af en vult niets in.
-// Curator: locality_code (keuze uit de deelgemeenten binnen 2 km) en bare_name_<taal>; nooit de afgeleide _-sleutels.
+// Curator: locality_code (keuze uit de deelgemeenten en gehuchten in de buurt) en bare_name_<taal>; nooit de afgeleide _-sleutels.
 // Een kale naam opslaan zet in één keer ook de gekozen plaats en name_<taal> (PUT /locality-name).
 const LOCALITY_LANGS = ["nl", "fr", "de"];
 const REASON_CLASS = { place_match: "loc-ok", municipality_match: "", neighbour_match: "loc-warn", name_is_place: "loc-muted", no_match: "loc-bad",
@@ -1829,6 +1829,9 @@ function renderQuayLocality(detail, info) {
   const langs = LOCALITY_LANGS.filter((l) => detail.attributes["name_" + l] != null || reasons[l] || loc.bareNames[l] != null);
   const options = [...info.options];
   if (loc.code && !options.some((o) => o.code === loc.code)) options.unshift({ code: loc.code, label: loc.label ?? loc.code });
+  // Nog niet gecureerd: de plaats die de vervoerder noemt staat voorgeselecteerd, want een kale naam opslaan slaat ook de
+  // gekozen plaats op ("TOMBEEK Kerk" werd zo "Overijse, Kerk", ndov #227). Een gemeente staat niet in de lijst: dan de ligging.
+  const chosen = options.some((o) => o.code === loc.publishedCode) ? loc.publishedCode : loc.code;
   const resetButton = (key) => resetIconButton(t("locality.reset"), `loc-reset" data-key="${key}`);
   const saveButton = saveIconButton();
 
@@ -1858,7 +1861,7 @@ function renderQuayLocality(detail, info) {
         ${curator && loc.code && !loc.error ? `<button type="button" class="icon-button secondary" id="place-edit-btn" title="${escapeHtml(t("place.edit"))}" aria-label="${escapeHtml(t("place.edit"))}">${svgIcon(PENCIL_ICON, 14, 2)}</button>` : ""}</div>
       ${curator ? `
       <form class="inline-form name-form" id="locality-form">
-        <select name="code" required>${loc.code ? "" : `<option value="" selected disabled>${escapeHtml(t("locality.choose"))}</option>`}${options.map((o) => `<option value="${escapeHtml(o.code)}"${o.code === loc.code ? " selected" : ""}>${escapeHtml(o.label)}</option>`).join("")}</select>
+        <select name="code" required>${loc.code ? "" : `<option value="" selected disabled>${escapeHtml(t("locality.choose"))}</option>`}${options.map((o) => `<option value="${escapeHtml(o.code)}"${o.code === chosen ? " selected" : ""}>${escapeHtml(o.label)}</option>`).join("")}</select>
         ${saveButton}${loc.source === "curated" ? resetButton("locality_code") : ""}
       </form>` : ""}
       ${langs.length ? `<dl>${langs.map(nameRow).join("")}</dl>${curator ? `<p class="hint-text">${escapeHtml(t("locality.saveHint"))}</p>` : ""}` : ""}
@@ -3415,7 +3418,7 @@ async function openPlaceDialog(code, onBack = null) {
   const byLang = Object.fromEntries(place.names.map((n) => [n.lang, n]));
   // De officiële talen eerst, dan de rest: Kraainem is officieel alleen nl, maar TEC schrijft "CRAINHEM ..." (ndov #227).
   const langs = [...new Set([...place.languages, "nl", "fr", "de"])];
-  const statbel = [...new Set([place.statbelNameNl, place.statbelNameFr])].join(" / ");
+  const statbel = [...new Set([place.statbelNameNl, place.statbelNameFr])].join(" / ") || "-";
   const row = (l) => {
     const n = byLang[l];
     const meta = n ? [t("place.source", { source: n.source }),
