@@ -111,7 +111,7 @@ public class StopEditController {
 
     @PostMapping("/api/locality-prefixes")
     public Map<String, Long> setLocalityPrefix(@AuthenticationPrincipal OidcUser user, @RequestBody Locality.PrefixDecisionRequest r) {
-        return Map.of("id", repository.setLocalityPrefix(CurrentUser.email(user), r.prefix(), r.placeCode(), r.decision(), r.note()));
+        return Map.of("id", repository.setLocalityPrefix(CurrentUser.email(user), r));
     }
 
     @DeleteMapping("/api/locality-prefixes/{id}")

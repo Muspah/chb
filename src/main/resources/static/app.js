@@ -1803,7 +1803,7 @@ async function openStopAliasDialog() {
   await load();
 }
 
-// StopPlace: de plaats(en) van zijn quays; meer dan één deelgemeente expliciet als waarschuwing met de lijst.
+// StopPlace: de plaats(en) van zijn quays; meer dan één plaats expliciet als waarschuwing met de lijst.
 function renderStopPlaceLocality(detail, info) {
   const places = info.quays;
   const liveQuays = detail.children.filter((c) => c.isQuay && !c.disabledAt);
@@ -1832,6 +1832,9 @@ function renderQuayLocality(detail, info) {
   // Nog niet gecureerd: de plaats die de vervoerder noemt staat voorgeselecteerd, want een kale naam opslaan slaat ook de
   // gekozen plaats op ("TOMBEEK Kerk" werd zo "Overijse, Kerk", ndov #227). Een gemeente staat niet in de lijst: dan de ligging.
   const chosen = options.some((o) => o.code === loc.publishedCode) ? loc.publishedCode : loc.code;
+  // De plaats die de vervoerder noemt ("Winterslag") boven de Statbel-ligging (Genk): dezelfde als in published_code (ndov #227).
+  const elsewhere = !loc.error && loc.publishedLabel != null && loc.publishedCode !== loc.code;
+  const shown = elsewhere ? loc.publishedLabel : loc.label;
   const resetButton = (key) => resetIconButton(t("locality.reset"), `loc-reset" data-key="${key}`);
   const saveButton = saveIconButton();
 
@@ -1857,8 +1860,9 @@ function renderQuayLocality(detail, info) {
   return `
     <section class="locality">
       ${warnings.map((w) => `<p class="error-text">${escapeHtml(w)}</p>`).join("")}
-      <div class="loc-place">${loc.label != null ? localityHtml(loc.label) : `<span class="error-text">${escapeHtml(loc.code ?? "-")}</span>`}${curatedBadge(loc.source)}
+      <div class="loc-place">${shown != null ? localityHtml(shown) : `<span class="error-text">${escapeHtml(loc.code ?? "-")}</span>`}${curatedBadge(loc.source)}
         ${curator && loc.code && !loc.error ? `<button type="button" class="icon-button secondary" id="place-edit-btn" title="${escapeHtml(t("place.edit"))}" aria-label="${escapeHtml(t("place.edit"))}">${svgIcon(PENCIL_ICON, 14, 2)}</button>` : ""}</div>
+      ${elsewhere ? `<p class="hint-text">${t("locality.position", { place: localityHtml(loc.label) })}</p>` : ""}
       ${curator ? `
       <form class="inline-form name-form" id="locality-form">
         <select name="code" required>${loc.code ? "" : `<option value="" selected disabled>${escapeHtml(t("locality.choose"))}</option>`}${options.map((o) => `<option value="${escapeHtml(o.code)}"${o.code === chosen ? " selected" : ""}>${escapeHtml(o.label)}</option>`).join("")}</select>
@@ -2226,7 +2230,7 @@ function wirePanelActions(detail) {
       showActionError(errorEl, e);
     }
   }));
-  document.getElementById("place-edit-btn")?.addEventListener("click", () => openPlaceDialog(detail.localityInfo.quay.code));
+  document.getElementById("place-edit-btn")?.addEventListener("click", () => openPlaceDialog(detail.localityInfo.quay.publishedCode ?? detail.localityInfo.quay.code));
   document.querySelectorAll(".loc-reset").forEach((button) => button.addEventListener("click", localityWrite(
     () => button.dataset.key, () => ({ method: "DELETE" }))));
 
@@ -3463,7 +3467,7 @@ async function openPlaceDialog(code, onBack = null) {
     try {
       await apiFetch("/api/places/" + encodeURIComponent(code) + "/names/" + lang, init);
       await openPlaceDialog(code, onBack);
-      if (state.lastDetail?.localityInfo?.quay?.code === code) await selectStop(state.lastDetail.id);
+      if ([state.lastDetail?.localityInfo?.quay?.code, state.lastDetail?.localityInfo?.quay?.publishedCode].includes(code)) await selectStop(state.lastDetail.id);
     } catch (e) {
       showActionError(errorEl, e);
     }
@@ -3697,7 +3701,7 @@ function showQuayMarks(ids, colors = []) {
 }
 
 // Onherkende voorvoegsels (ndov V223, geocoding.locality_prefix_worklist). Accepteren: het voorvoegsel is een plaats
-// (weggelaten als prefix_match); verwerpen: het hoort bij de naam (no_prefix). Geldt voor de deelgemeente of de hele
+// (weggelaten als prefix_match) en staat voor een bestaande plaats of een nieuw gehucht (ndov V280); verwerpen: het hoort bij de naam (no_prefix). Geldt voor de deelgemeente of de hele
 // gemeente. Het rapport laat een beslissing meteen vallen; de reden en kale naam van de quays volgen na de nachtelijke sync.
 const prefixView = { operator: "", search: "", decisions: false };
 async function openLocalityPrefixDialog() {
@@ -3779,25 +3783,38 @@ async function openLocalityPrefixDialog() {
         <button type="button" data-decision="accept">${escapeHtml(t("prefixes.accept"))}</button>
         <button type="button" class="secondary" data-decision="reject">${escapeHtml(t("prefixes.reject"))}</button>
         <button type="button" class="secondary prefix-map">${escapeHtml(t("place.showOnMap"))}</button>
+        <div class="prefix-place" hidden></div>
       </form>
       <span class="error-text"></span>`;
     const form = li.querySelector("form");
-    const errorEl = li.querySelector(".error-text");
+    const errorEl = li.querySelector(":scope > .error-text");
+    let placeForm = null; // pas na de eerste klik op Accepteer
     li.querySelector(".prefix-map").addEventListener("click", () => {
       closeDialog();
       showQuayMarks(row.quayIds);
     });
-    form.querySelectorAll("[data-decision]").forEach((button) => button.addEventListener("click", async () => {
+    const buttons = form.querySelectorAll("[data-decision]");
+    buttons.forEach((button) => button.addEventListener("click", async () => {
       errorEl.textContent = "";
+      const accept = button.dataset.decision === "accept";
+      buttons.forEach((b) => { b.disabled = true; }); // geen dubbele klik: dat zou twee gehuchten vragen
       try {
+        if (accept && !placeForm) {
+          placeForm = await openPrefixPlace(form.querySelector(".prefix-place"), row, () => form.elements.prefix.value.trim());
+          button.textContent = t("prefixes.save");
+          return;
+        }
         await apiFetch("/api/locality-prefixes", { method: "POST", body: JSON.stringify({
           prefix: form.elements.prefix.value, placeCode: form.elements.place.value,
-          decision: button.dataset.decision, note: form.elements.note.value }) });
+          decision: button.dataset.decision, note: form.elements.note.value, ...(accept ? placeForm.value() : {}) }) });
+        placeForm?.remove();
         rows.splice(rows.indexOf(row), 1);
         li.remove();
         refreshInPlace().catch(showError);
       } catch (e) {
         showActionError(errorEl, e);
+      } finally {
+        buttons.forEach((b) => { b.disabled = false; });
       }
     }));
     return li;
@@ -3806,7 +3823,7 @@ async function openLocalityPrefixDialog() {
   function decisionItem(row) {
     const li = document.createElement("li");
     li.className = "report-item prefix-row";
-    li.innerHTML = `<strong>${escapeHtml(row.prefix)}</strong> · ${localityHtml(row.placeLabel)}
+    li.innerHTML = `<strong>${escapeHtml(row.prefix)}</strong> · ${localityHtml(row.placeLabel)}${row.localityLabel ? ` → ${localityHtml(row.localityLabel)}` : ""}
         <span class="badge loc-reason ${row.decision === "accept" ? "loc-ok" : "loc-muted"}">${escapeHtml(t("prefixes.decision." + row.decision))}</span>
       <div class="report-item-sub">${escapeHtml([row.note, t("place.curatedBy", { by: row.curatedBy, date: formatTimestamp(row.curatedAt) })].filter(Boolean).join(" · "))}</div>
       <button type="button" class="secondary prefix-undo">${escapeHtml(t("prefixes.undo"))}</button>
@@ -3835,6 +3852,84 @@ async function openLocalityPrefixDialog() {
     await load();
   }));
   await load();
+}
+
+// "Staat voor plaats": een bestaande plaats bij de quays, of een nieuw gehucht met naam, punt en bron (geocoding.create_hamlet).
+// Vult alleen voor wat de curator ziet en kan wijzigen: het voorvoegsel als naam, het midden van de quays als punt.
+async function openPrefixPlace(box, row, prefix) {
+  const places = await apiFetch("/api/review/locality-prefix-places", { method: "POST", body: JSON.stringify({ quayIds: row.quayIds }) });
+  const NEW = "new";
+  const same = places.options.find((o) => o.label.replace(/ \([^()]*\)$/, "").toLowerCase() === prefix().toLowerCase());
+  const operatorLang = row.operator === "TEC" ? "fr" : "nl";
+  const langs = [...new Set([...places.languages, operatorLang])];
+  box.innerHTML = `
+    <label>${escapeHtml(t("prefixes.standsFor"))}
+      <select name="locality">
+        <option value="">${escapeHtml(t("prefixes.choosePlace"))}</option>
+        <option value="${NEW}">${escapeHtml(t("prefixes.newPlace"))}</option>
+        ${places.options.map((o) => `<option value="${escapeHtml(o.code)}"${o === same ? " selected" : ""}>${escapeHtml(o.label)}</option>`).join("")}
+      </select></label>
+    <fieldset class="prefix-new" hidden>
+      ${langs.map((l) => `<label>${escapeHtml(t("prefixes.newName", { lang: l }))} <input name="name-${l}" value="${escapeHtml(prefix())}"></label>`).join("")}
+      <label>${escapeHtml(t("prefixes.point"))} <input name="point" value="${places.lat.toFixed(5)}, ${places.lon.toFixed(5)}"></label>
+      <label>${escapeHtml(t("prefixes.source"))} <input name="source" placeholder="Wikidata (CC0)"></label>
+      <label>${escapeHtml(t("prefixes.wikidata"))} <input name="wikidata" placeholder="Q74618"></label>
+      <p class="hint-text">${escapeHtml(t("prefixes.newHint"))}</p>
+      <div class="prefix-point-map"></div>
+    </fieldset>`;
+  box.hidden = false;
+  const field = (name) => box.querySelector(`[name="${name}"]`);
+  const point = () => {
+    const m = /^\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*$/.exec(field("point").value);
+    return m && Math.abs(m[1]) <= 90 && Math.abs(m[2]) <= 180 ? { lat: Number(m[1]), lon: Number(m[2]) } : null;
+  };
+  let map = null;
+  const toggle = () => {
+    const isNew = field("locality").value === NEW;
+    box.querySelector(".prefix-new").hidden = !isNew;
+    if (!isNew || map) return;
+    map = pointPickerMap(box.querySelector(".prefix-point-map"), places, row.quayIds, (p) => { field("point").value = `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`; });
+    field("point").addEventListener("change", () => { const p = point(); if (p) map.moveTo(p); });
+  };
+  field("locality").addEventListener("change", toggle);
+  return {
+    remove: () => map?.remove(),
+    value: () => {
+      const code = field("locality").value;
+      if (!code) throw new Error(t("prefixes.choosePlaceError"));
+      if (code !== NEW) return { localityCode: code };
+      const p = point();
+      if (!p) throw new Error(t("prefixes.pointError"));
+      return { newPlace: { names: Object.fromEntries(langs.map((l) => [l, field("name-" + l).value])), ...p,
+        sourceNote: field("source").value, wikidataId: field("wikidata").value } };
+    },
+  };
+}
+
+// Kaartje met een versleepbaar punt en de quays van het voorvoegsel (de grote kaart ligt achter het venster).
+function pointPickerMap(container, start, quayIds, onMove) {
+  const quays = quayIds.map((id) => state.stopsById.get(id)).filter((p) => p && p.lon != null).map((p) => [p.lon, p.lat]);
+  const map = new maplibregl.Map({ container, center: [start.lon, start.lat], zoom: mapZoom(14), maxZoom: mapZoom(MAX_ZOOM),
+    dragRotate: false, pitchWithRotate: false, touchPitch: false,
+    style: { version: 8, sources: { osm: state.map.getStyle().sources.osm,
+      quays: { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "MultiPoint", coordinates: quays } } } },
+    layers: [{ id: "osm", type: "raster", source: "osm" },
+      { id: "quays", type: "circle", source: "quays", paint: { "circle-radius": 5, "circle-color": STOP_COLOR, "circle-stroke-color": "#ffffff", "circle-stroke-width": 1.5 } }] } });
+  if (quays.length) map.fitBounds(ringBounds([...quays, [start.lon, start.lat]]), { padding: 30, maxZoom: mapZoom(15), animate: false });
+  const marker = new maplibregl.Marker({ color: "#d4541c", draggable: true }).setLngLat([start.lon, start.lat]).addTo(map);
+  marker.on("dragend", () => onMove(marker.getLngLat()));
+  map.on("click", (e) => { marker.setLngLat(e.lngLat); onMove(e.lngLat); });
+  // Ook als het venster dichtgaat of de lijst opnieuw getekend wordt: anders blijft elke keer een WebGL-context open.
+  const watcher = new MutationObserver(() => { if (!container.isConnected) remove(); });
+  watcher.observe(document.getElementById("dialog-box"), { childList: true, subtree: true });
+  let removed = false;
+  function remove() {
+    if (removed) return;
+    removed = true;
+    watcher.disconnect();
+    map.remove();
+  }
+  return { remove, moveTo: (p) => { marker.setLngLat([p.lon, p.lat]); map.easeTo({ center: [p.lon, p.lat] }); } };
 }
 
 // Overzicht NL CHB-koppelingen (ndov V225, ~2,7 s): bediende quays zonder koppeling en vervallen koppelingen bovenaan.

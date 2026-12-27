@@ -1342,6 +1342,12 @@ button, input, select {
 #dialog-box:has(.prefix-row, .missing-place) #names-list { overflow-x: hidden; }
 .prefix-row, .missing-place { overflow-wrap: anywhere; }
 .prefix-row select { max-width: 100%; }
+.prefix-row .prefix-place { flex-basis: 100%; }
+.prefix-row .prefix-new { display: flex; flex-wrap: wrap; align-items: end; gap: 0.5rem 0.75rem; margin: 0.5rem 0 0; padding: 0.6rem; border: 1px solid #c9d1db; border-radius: 4px; }
+.prefix-row .prefix-new[hidden] { display: none; }
+.prefix-row .prefix-new input { display: block; width: 12rem; max-width: 100%; }
+.prefix-row .prefix-new .hint-text { flex-basis: 100%; margin: 0; }
+.prefix-row .prefix-point-map { flex-basis: 100%; height: 280px; }
 #dialog-box #prefix-operator { width: auto; }
 
 /* EPIAP per quay: §6.5-minimum keys gemarkeerd, lijstwaarden mogen breken */

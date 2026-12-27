@@ -9,10 +9,12 @@ import java.util.Map;
  * {@code reason}: per taal 'nl=place_match fr=neighbour_match', of voor de hele quay 'no_name' / 'no_place'.
  * {@code error}: een gecureerde code die geen deelgemeente of gehucht is ({@code label} is dan null).
  * {@code publishedCode} (ndov V276): gecureerd, anders de plaats die de vervoerder in de naam noemt, anders de ligging.
+ * {@code publishedLabel}: haar naam; dat is de plaats die het paneel toont, met de ligging eronder als die verschilt.
  * {@code bareNames}/{@code bareNameSources}: {taal: kale naam} / {taal: curated|derived}, alleen gezette talen.
  */
 public record Locality(String code, String source, String label, String error, String reason,
-                       Map<String, String> bareNames, Map<String, String> bareNameSources, String publishedCode) {
+                       Map<String, String> bareNames, Map<String, String> bareNameSources, String publishedCode,
+                       String publishedLabel) {
 
     /**
      * Antwoord van /api/stops/{id}/locality. Quay: {@code quay} (null = geen rij in de view) en, voor een curator,
@@ -64,12 +66,25 @@ public record Locality(String code, String source, String label, String error, S
                                   String municipalityLabel, long quays, List<String> examples, List<Long> quayIds) {
     }
 
-    /** geocoding.locality_prefix: een genomen beslissing (accept | reject). */
-    public record PrefixDecision(long id, String prefix, String placeCode, String placeLabel, String decision, String note,
+    /** Waar een voorvoegsel voor kan staan: plaatsen bij zijn quays, en wat een nieuw gehucht daar nodig heeft (talen, middelpunt). */
+    public record PrefixPlaces(List<Option> options, List<String> languages, double lon, double lat) {
+    }
+
+    public record PrefixPlacesRequest(List<Long> quayIds) {
+    }
+
+    /** Nieuw gehucht (ndov V280, geocoding.create_hamlet); de gemeente volgt in de database uit het punt. */
+    public record NewPlace(Map<String, String> names, Double lon, Double lat, String sourceNote, String wikidataId) {
+    }
+
+    /** geocoding.locality_prefix: een genomen beslissing (accept | reject); {@code localityLabel}: de plaats waar het voor staat. */
+    public record PrefixDecision(long id, String prefix, String placeCode, String placeLabel, String localityLabel, String decision, String note,
                                  String curatedBy, OffsetDateTime curatedAt) {
     }
 
-    public record PrefixDecisionRequest(String prefix, String placeCode, String decision, String note) {
+    /** Bij accept: {@code localityCode} (bestaande plaats) of {@code newPlace}, niet allebei. */
+    public record PrefixDecisionRequest(String prefix, String placeCode, String decision, String note, String localityCode,
+                                        NewPlace newPlace) {
     }
 
     /** geocoding.municipality_locality_name_status (ndov V269): bediende StopPlaces per gemeente; {@code done} van {@code stops}. */

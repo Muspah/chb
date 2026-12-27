@@ -39,6 +39,8 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -313,6 +315,15 @@ public class PublicStopController {
     @GetMapping("/api/review/locality-prefixes")
     public List<Locality.PrefixCandidate> localityPrefixes() {
         return localities.findPrefixCandidates();
+    }
+
+    /** POST omdat een voorvoegsel honderden quays kan hebben; leest alleen. */
+    @PostMapping("/api/review/locality-prefix-places")
+    public Locality.PrefixPlaces localityPrefixPlaces(@RequestBody Locality.PrefixPlacesRequest request) {
+        if (request.quayIds() == null || request.quayIds().isEmpty()) {
+            throw new InvalidRequestException("quayIds is verplicht.");
+        }
+        return localities.findPrefixPlaces(request.quayIds());
     }
 
     @GetMapping("/api/review/locality-prefix-decisions")

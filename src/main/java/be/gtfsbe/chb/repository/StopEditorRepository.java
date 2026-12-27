@@ -3,6 +3,7 @@ package be.gtfsbe.chb.repository;
 import be.gtfsbe.chb.dto.CreateStopRequest;
 import be.gtfsbe.chb.dto.Epiap;
 import be.gtfsbe.chb.dto.GroupStopsRequest;
+import be.gtfsbe.chb.dto.Locality;
 import be.gtfsbe.chb.dto.UpdateStopRequest;
 import be.gtfsbe.chb.service.EditorTransactionRunner;
 import be.gtfsbe.chb.web.CuratorActionException;
@@ -126,10 +127,26 @@ public class StopEditorRepository {
         call(currentUser, "SELECT geocoding.delete_place_name(?, ?)", code, lang);
     }
 
-    /** Voorvoegselbeslissing (ndov V223); de functie weigert een onbekende plaats, andere beslissing, leeg voorvoegsel. */
-    public long setLocalityPrefix(String currentUser, String prefix, String placeCode, String decision, String note) {
-        return runner.runAs(currentUser, jdbc -> jdbc.queryForObject("SELECT geocoding.set_locality_prefix(?, ?, ?, ?)",
-            Long.class, prefix, placeCode, decision, note));
+    /**
+     * Voorvoegselbeslissing (ndov V223/V280); de functies weigeren een onbekende plaats, andere beslissing, leeg voorvoegsel of
+     * een accept zonder plaats. Een nieuw gehucht en de beslissing gaan in één transactie: samen of geen van beide.
+     */
+    public long setLocalityPrefix(String currentUser, Locality.PrefixDecisionRequest r) {
+        Locality.NewPlace place = r.newPlace();
+        if (place != null && (r.localityCode() != null || !"accept".equals(r.decision()))) {
+            throw new InvalidRequestException("Een nieuwe plaats hoort alleen bij accepteren, zonder bestaande plaats.");
+        }
+        return runner.runAs(currentUser, jdbc -> {
+            String locality = r.localityCode();
+            if (place != null) {
+                Map<String, String> names = place.names() == null ? Map.of() : place.names();
+                locality = jdbc.queryForObject("SELECT geocoding.create_hamlet(jsonb_strip_nulls(jsonb_build_object("
+                        + "'nl', ?::text, 'fr', ?::text, 'de', ?::text)), ?::float8, ?::float8, ?, ?)", String.class,
+                    names.get("nl"), names.get("fr"), names.get("de"), place.lon(), place.lat(), place.sourceNote(), place.wikidataId());
+            }
+            return jdbc.queryForObject("SELECT geocoding.set_locality_prefix(?, ?, ?, ?, ?)",
+                Long.class, r.prefix(), r.placeCode(), r.decision(), r.note(), locality);
+        });
     }
 
     public void deleteLocalityPrefix(String currentUser, long id) {
