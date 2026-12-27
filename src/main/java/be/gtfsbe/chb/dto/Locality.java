@@ -77,7 +77,7 @@ public record Locality(String code, String source, String label, String error, S
     }
 
     /**
-     * {@code at}: wanneer gerekend; het overzicht kost ~20 s en wordt bewaard. {@code todo}: de StopPlaces
+     * {@code at}: wanneer gerekend; het overzicht kost ~6 s en wordt bewaard. {@code todo}: de StopPlaces
      * voor de kaartlaag: niet klaar, of niet volledig door een curator gesplitst (dus ook de automatisch gesplitste).
      */
     public record NameOverview(OffsetDateTime at, List<NameStatus> municipalities, List<Long> todo) {
